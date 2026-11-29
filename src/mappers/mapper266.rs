@@ -252,6 +252,10 @@ impl Mapper for Mapper266 {
         (raw / 32768.0) as f32
     }
 
+    fn expansion_audio_type(&self) -> crate::mapper::ExpansionAudioType {
+        crate::mapper::ExpansionAudioType::Other
+    }
+
     fn save_mapper_registers(&self, _cart: &Cartridge) -> Vec<u8> {
         let mut state = Vec::new();
         state.push(self.prg);

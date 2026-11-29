@@ -153,6 +153,10 @@ pub struct Cartridge {
     pub is_nes20: bool,
     pub prg_bank_offsets: [usize; 8],
     pub prg_bank_offsets_valid: bool,
+    pub chr_bank_offsets: [usize; 8],
+    pub chr_bank_offsets_valid: bool,
+    pub nt_bank_offsets: [usize; 4],
+    pub nt_bank_offsets_valid: bool,
 }
 
 impl Cartridge {
@@ -201,6 +205,10 @@ impl Cartridge {
             is_nes20: self.is_nes20,
             prg_bank_offsets: self.prg_bank_offsets,
             prg_bank_offsets_valid: false,
+            chr_bank_offsets: self.chr_bank_offsets,
+            chr_bank_offsets_valid: false,
+            nt_bank_offsets: self.nt_bank_offsets,
+            nt_bank_offsets_valid: false,
         };
         sub.mapper_chip.set_vs_sub_system(true);
         sub
@@ -208,7 +216,13 @@ impl Cartridge {
 
     pub fn reset_mapper(&mut self) {
         self.with_mapper(|mapper, cart| mapper.reset_with_cart(cart));
+        self.refresh_bank_offsets();
+    }
+
+    #[inline(always)]
+    pub fn refresh_bank_offsets(&mut self) {
         self.refresh_prg_bank_offsets();
+        self.refresh_ppu_bank_offsets();
     }
 
     #[inline(always)]
@@ -229,6 +243,40 @@ impl Cartridge {
             self.prg_bank_offsets_valid = true;
         } else {
             self.prg_bank_offsets_valid = false;
+        }
+    }
+
+    #[inline(always)]
+    pub fn refresh_ppu_bank_offsets(&mut self) {
+        let chr_empty = if self.using_chr_ram {
+            self.chr_ram.is_empty()
+        } else {
+            self.chr_rom.is_empty()
+        };
+        let (chr_offsets, nt_offsets) = self.with_mapper(|mapper, cart| {
+            let chr = if chr_empty {
+                None
+            } else {
+                mapper.chr_bank_offsets(cart)
+            };
+            let nt = if cart.alternative_nametable_arrangement {
+                None
+            } else {
+                mapper.nt_bank_offsets(cart)
+            };
+            (chr, nt)
+        });
+        if let Some(offsets) = chr_offsets {
+            self.chr_bank_offsets = offsets;
+            self.chr_bank_offsets_valid = true;
+        } else {
+            self.chr_bank_offsets_valid = false;
+        }
+        if let Some(offsets) = nt_offsets {
+            self.nt_bank_offsets = offsets;
+            self.nt_bank_offsets_valid = true;
+        } else {
+            self.nt_bank_offsets_valid = false;
         }
     }
 
@@ -355,6 +403,10 @@ impl Cartridge {
                 is_nes20: false,
                 prg_bank_offsets: [0; 8],
                 prg_bank_offsets_valid: false,
+                chr_bank_offsets: [0; 8],
+                chr_bank_offsets_valid: false,
+                nt_bank_offsets: [0; 4],
+                nt_bank_offsets_valid: false,
             };
 
             println!("Loaded NSF Audio: {} ({} songs)", cartridge.name, total_songs);
@@ -487,6 +539,10 @@ impl Cartridge {
                 is_nes20: false,
                 prg_bank_offsets: [0; 8],
                 prg_bank_offsets_valid: false,
+                chr_bank_offsets: [0; 8],
+                chr_bank_offsets_valid: false,
+                nt_bank_offsets: [0; 4],
+                nt_bank_offsets_valid: false,
             };
             
             cartridge.mapper_chip = MapperSlot::new(Box::new(crate::mapper::Mapper20::new(cartridge.fds_disks.clone())));
@@ -556,6 +612,10 @@ impl Cartridge {
                 is_nes20: false,
                 prg_bank_offsets: [0; 8],
                 prg_bank_offsets_valid: false,
+                chr_bank_offsets: [0; 8],
+                chr_bank_offsets_valid: false,
+                nt_bank_offsets: [0; 4],
+                nt_bank_offsets_valid: false,
             };
 
             println!("Loaded Study Box tape: {}", cartridge.name);
@@ -901,6 +961,10 @@ impl Cartridge {
                 is_nes20: false,
                 prg_bank_offsets: [0; 8],
                 prg_bank_offsets_valid: false,
+                chr_bank_offsets: [0; 8],
+                chr_bank_offsets_valid: false,
+                nt_bank_offsets: [0; 4],
+                nt_bank_offsets_valid: false,
             };
 
             println!("Loaded UNIF ROM: {} (Board: {}, Mapper: {})", cartridge.name, mapper_name, memory_mapper);
@@ -1529,6 +1593,10 @@ impl Cartridge {
             is_nes20,
             prg_bank_offsets: [0; 8],
             prg_bank_offsets_valid: false,
+            chr_bank_offsets: [0; 8],
+            chr_bank_offsets_valid: false,
+            nt_bank_offsets: [0; 4],
+            nt_bank_offsets_valid: false,
         };
 
         cartridge.reset_mapper();

@@ -521,6 +521,31 @@ impl Mapper for MapperMMC3 {
         Some(offsets)
     }
 
+    fn chr_bank_offsets(&self, cart: &Cartridge) -> Option<[usize; 8]> {
+        let len = if cart.using_chr_ram && !cart.chr_ram.is_empty() {
+            cart.chr_ram.len()
+        } else {
+            cart.chr_rom.len()
+        };
+        if len == 0 || (len & 0x3FF) != 0 {
+            return None;
+        }
+        let mut offsets = [0; 8];
+        for i in 0..8 {
+            let bank = self.chr_bank((i as u16) * 0x0400) as usize;
+            offsets[i] = (bank * 0x0400) % len;
+        }
+        Some(offsets)
+    }
+
+    fn nt_bank_offsets(&self, cart: &Cartridge) -> Option<[usize; 4]> {
+        if cart.alternative_nametable_arrangement {
+            None
+        } else {
+            Some(crate::mapper::standard_nt_bank_offsets(self.nametable_mirroring))
+        }
+    }
+
     fn mirror_nametable(&self, cart: &Cartridge, address: u16) -> u16 {
         if cart.alternative_nametable_arrangement {
             address

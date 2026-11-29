@@ -448,6 +448,10 @@ impl Mapper for Mapper594 {
         self.audio_out
     }
 
+    fn expansion_audio_type(&self) -> crate::mapper::ExpansionAudioType {
+        crate::mapper::ExpansionAudioType::Other
+    }
+
     fn save_mapper_registers(&self, cart: &Cartridge) -> Vec<u8> {
         let mut state = self.mmc3.save_mapper_registers(cart);
         state.extend_from_slice(&self.reg);

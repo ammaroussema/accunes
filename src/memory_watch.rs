@@ -892,26 +892,26 @@ fn tab_next(st: &mut MemoryWatchState) {
     set_caret_to_end(st);
 }
 
-pub(crate) fn handle_memory_watch_key(_ms: &mut MenuState, keycode: winit::event::VirtualKeyCode) {
+pub(crate) fn handle_memory_watch_key(_ms: &mut MenuState, keycode: winit::keyboard::KeyCode) {
     let mut st = MEMORY_WATCH_STATE.lock().unwrap();
     match keycode {
-        winit::event::VirtualKeyCode::Tab => {
+        winit::keyboard::KeyCode::Tab => {
             tab_next(&mut st);
             st.dirty = true;
         }
-        winit::event::VirtualKeyCode::Left => {
+        winit::keyboard::KeyCode::ArrowLeft => {
             if st.focus.is_some() {
                 key_move_caret(&mut st, -1);
             }
         }
-        winit::event::VirtualKeyCode::Right => {
+        winit::keyboard::KeyCode::ArrowRight => {
             if st.focus.is_some() {
                 key_move_caret(&mut st, 1);
             }
         }
-        winit::event::VirtualKeyCode::Home => st.caret = 0,
-        winit::event::VirtualKeyCode::End => set_caret_to_end(&mut st),
-        winit::event::VirtualKeyCode::Back => {
+        winit::keyboard::KeyCode::Home => st.caret = 0,
+        winit::keyboard::KeyCode::End => set_caret_to_end(&mut st),
+        winit::keyboard::KeyCode::Backspace => {
             if let Some((si, field)) = st.focus {
                 let cur = st.caret;
                 if cur > 0 {
@@ -930,7 +930,7 @@ pub(crate) fn handle_memory_watch_key(_ms: &mut MenuState, keycode: winit::event
                 }
             }
         }
-        winit::event::VirtualKeyCode::Delete => {
+        winit::keyboard::KeyCode::Delete => {
             if let Some((si, field)) = st.focus {
                 let cur = st.caret;
                 if field == FOCUS_ADDR {
@@ -949,10 +949,10 @@ pub(crate) fn handle_memory_watch_key(_ms: &mut MenuState, keycode: winit::event
                 }
             }
         }
-        winit::event::VirtualKeyCode::Return => {
+        winit::keyboard::KeyCode::Enter => {
             st.focus = None;
         }
-        winit::event::VirtualKeyCode::Escape => {
+        winit::keyboard::KeyCode::Escape => {
             st.focus = None;
         }
         _ => {}

@@ -340,6 +340,8 @@ pub struct Emulator {
     pub apu_channel_timer_triangle: u16,
     pub apu_channel_timer_noise: u16,
     pub apu_channel_timer_dmc: u16,
+    pub apu_dmc_lfsr: u16,
+    pub apu_dmc_rate4: u8,
 
     pub apu_dmc_enable_irq: bool,
     pub apu_dmc_loop: bool,
@@ -681,6 +683,11 @@ pub struct Emulator {
     pub nt_horizontal: bool,
     pub nt_alternative: bool,
     pub onebus_chr_routing_cart: bool,
+    pub expansion_audio_type: crate::mapper::ExpansionAudioType,
+    pub apu_last_mix_key: u32,
+    pub apu_last_mix_value: f32,
+    pub apu_out_scratch: Vec<f32>,
+    pub apu_extra_scratch: Vec<f32>,
     pub pal_region: bool,
     pub dendy_region: bool,
     pub pal_or_dendy: bool,
@@ -922,6 +929,8 @@ impl Emulator {
             apu_channel_timer_pulse1: 0, apu_channel_timer_pulse2: 0,
             apu_channel_timer_triangle: 0, apu_channel_timer_noise: 0,
             apu_channel_timer_dmc: 1022,
+            apu_dmc_lfsr: 0,
+            apu_dmc_rate4: 15,
             apu_dmc_enable_irq: false, apu_dmc_loop: false,
             apu_dmc_rate: 428, apu_dmc_output: 0,
             apu_dmc_sample_address: 0xC000, apu_dmc_sample_length: 1,
@@ -1123,6 +1132,11 @@ impl Emulator {
             nt_horizontal: false,
             nt_alternative: false,
             onebus_chr_routing_cart: false,
+            expansion_audio_type: crate::mapper::ExpansionAudioType::None,
+            apu_last_mix_key: u32::MAX,
+            apu_last_mix_value: 0.0,
+            apu_out_scratch: Vec::with_capacity(1024),
+            apu_extra_scratch: Vec::with_capacity(1024),
             pal_region: false,
             dendy_region: false,
             pal_or_dendy: false,
@@ -1377,6 +1391,7 @@ impl Emulator {
         self.nt_horizontal = cart.nametable_horizontal_mirroring;
         self.nt_alternative = cart.alternative_nametable_arrangement;
         self.onebus_chr_routing_cart = cart.mapper_chip.onebus_chr_routing_ppu();
+        self.expansion_audio_type = cart.mapper_chip.expansion_audio_type();
         let chr = if cart.using_chr_ram { cart.chr_ram.len() } else { cart.chr_rom.len() };
         self.chr_len = chr;
         self.chr_addr_mask = if chr > 0 && chr.is_power_of_two() { chr - 1 } else { 0 };
@@ -1431,7 +1446,7 @@ impl Emulator {
         }
         let old = self.cart.replace(cart);
         if let Some(c) = self.cart.as_mut() {
-            c.refresh_prg_bank_offsets();
+            c.refresh_bank_offsets();
         }
         if let Some(old_cart) = old {
             #[cfg(not(target_arch = "wasm32"))]
@@ -1506,6 +1521,7 @@ impl Emulator {
         self.ppu_bus_decay_countdown = 0;
         self.nrom_fast_path = false;
         self.onebus_chr_routing_cart = false;
+        self.expansion_audio_type = crate::mapper::ExpansionAudioType::None;
         self.nsf_player = None;
         self.reset_audio();
     }
@@ -1648,6 +1664,7 @@ impl Emulator {
         self.apu_status_frame_interrupt = false;
         self.apu_status_delayed_dmc = false;
         self.apu_status_dmc = false;
+        self.apu_dmc_lfsr = 0;
         self.apu_status_noise = false;
         self.apu_status_triangle = false;
         self.apu_status_pulse2 = false;
@@ -1868,6 +1885,7 @@ impl Emulator {
         }
     }
 
+    #[inline(always)]
     pub fn expansion_tick(&mut self) {
         if matches!(self.expansion_type, config::ExpansionType::None)
             && self.controller1_type != config::ControllerType::PS2Mouse
@@ -2874,6 +2892,12 @@ impl Emulator {
                         break;
                     }
                 }
+                while self.ppu_scanline == self.pre_render_sl && self.ppu_dot < 337 {
+                    if self.breakpoint_hit {
+                        break;
+                    }
+                    self.step_cpu_cycle_pal();
+                }
                 while self.ppu_scanline != 0 {
                     if self.breakpoint_hit {
                         break;
@@ -2899,6 +2923,12 @@ impl Emulator {
                         break;
                     }
                 }
+                while self.ppu_scanline == self.pre_render_sl && self.ppu_dot < 338 {
+                    if self.breakpoint_hit {
+                        break;
+                    }
+                    self.step_cpu_cycle_dendy();
+                }
                 while self.ppu_scanline != 0 {
                     if self.breakpoint_hit {
                         break;
@@ -2923,6 +2953,12 @@ impl Emulator {
                     if self.breakpoint_hit {
                         break;
                     }
+                }
+                while self.ppu_scanline == self.pre_render_sl && self.ppu_dot < 338 {
+                    if self.breakpoint_hit {
+                        break;
+                    }
+                    self.step_cpu_cycle_ntsc();
                 }
                 while self.ppu_scanline != 0 {
                     if self.breakpoint_hit {
@@ -3160,8 +3196,97 @@ impl Emulator {
         }
     }
 
+    #[inline(always)]
+    fn update_nmi_line(&mut self) {
+        self.nmi_line |= self.ppu_control_nmi_enabled && self.ppu_status_vblank;
+        if self.operation_cycle == 0 && !(self.ppu_control_nmi_enabled && self.ppu_status_vblank) {
+            self.nmi_line = false;
+        }
+    }
+
+    #[inline(always)]
+    fn update_irq_line(&mut self) {
+        self.irq_line = self.irq_level_detector || self.vs_cross_irq_in.load(Ordering::Relaxed);
+        if self.apu_status_frame_interrupt && !self.apu_frame_counter_inhibit_irq {
+            self.irq_level_detector = true;
+        }
+        self.tick_mapper_cpu_clock_rise();
+    }
+
     #[inline]
     pub fn step_cpu_cycle_pal(&mut self) {
+        if self.cpu_clock == 16 && (1..=5).contains(&self.ppu_clock) {
+            let p0 = self.ppu_clock;
+            self.cpu_clock = 0;
+            self.tick_mapper_cpu_clock();
+            self.cpu_tick();
+            self.total_cycles += 1;
+            if p0 == 5 {
+                self.ppu_clock = 0;
+                self.emulate_ppu();
+            } else if p0 == 2 {
+                self.emulate_half_ppu();
+            }
+            self.emulate_apu();
+            self.apu_put_cycle = !self.apu_put_cycle;
+
+            match p0 {
+                1 => {
+                    self.cpu_clock = 1; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.cpu_clock = 4; self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 5; self.update_nmi_line();
+                    self.cpu_clock = 6; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.cpu_clock = 9; self.update_irq_line(); self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 11; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.cpu_clock = 14; self.ppu_clock = 0; self.emulate_ppu();
+                    self.ppu_clock = 2;
+                }
+                2 => {
+                    self.cpu_clock = 3; self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 5; self.update_nmi_line(); self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.cpu_clock = 8; self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 9; self.update_irq_line();
+                    self.cpu_clock = 10; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.cpu_clock = 13; self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 15; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.ppu_clock = 3;
+                }
+                3 => {
+                    self.cpu_clock = 2; self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 4; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.cpu_clock = 5; self.update_nmi_line();
+                    self.cpu_clock = 7; self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 9; self.update_irq_line(); self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.cpu_clock = 12; self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 14; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.ppu_clock = 4;
+                }
+                4 => {
+                    self.cpu_clock = 1; self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 3; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.cpu_clock = 5; self.update_nmi_line();
+                    self.cpu_clock = 6; self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 8; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.cpu_clock = 9; self.update_irq_line();
+                    self.cpu_clock = 11; self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 13; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.ppu_clock = 5;
+                }
+                _ => {
+                    self.cpu_clock = 2; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.cpu_clock = 5; self.update_nmi_line(); self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 7; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.cpu_clock = 9; self.update_irq_line();
+                    self.cpu_clock = 10; self.ppu_clock = 0; self.emulate_ppu();
+                    self.cpu_clock = 12; self.ppu_clock = 2; self.emulate_half_ppu();
+                    self.cpu_clock = 15; self.ppu_clock = 0; self.emulate_ppu();
+                    self.ppu_clock = 1;
+                }
+            }
+            self.master_cycle_counter += 16;
+            self.cpu_clock = 16;
+            return;
+        }
         for _ in 0..16 {
             self.emulator_core_pal();
         }
@@ -3343,6 +3468,12 @@ impl Emulator {
 
     pub fn save_state_to_bytes(&self) -> Vec<u8> {
         let mut out = Vec::with_capacity(32768);
+        self.save_state_into(&mut out);
+        out
+    }
+
+    pub fn save_state_into(&self, out: &mut Vec<u8>) {
+        out.clear();
         out.push(self.ppu_clock);
         out.push(self.cpu_clock);
         out.extend_from_slice(&self.program_counter.to_le_bytes());
@@ -3692,7 +3823,7 @@ impl Emulator {
         out.push(self.ps2_mouse_direction[0] as u8);
         out.push(self.ps2_mouse_direction[1] as u8);
         for p in 0..2usize {
-            self.save_ps2_port(p, &mut out);
+            self.save_ps2_port(p, out);
         }
         out.push(self.fourscore_readbit[0]);
         out.push(self.fourscore_readbit[1]);
@@ -3844,6 +3975,8 @@ impl Emulator {
         let ra_progress = crate::ra::serialize_progress();
         out.extend_from_slice(&(ra_progress.len() as u32).to_le_bytes());
         out.extend_from_slice(&ra_progress);
+        out.extend_from_slice(&self.apu_dmc_lfsr.to_le_bytes());
+        out.push(self.apu_dmc_rate4);
         out.extend_from_slice(Self::STATE_MOVIE_MAGIC);
         out.push(if self.movie.active() { 1 } else { 0 });
         out.extend_from_slice(&self.movie.cursor.to_le_bytes());
@@ -3851,7 +3984,6 @@ impl Emulator {
         out.extend_from_slice(&(self.movie.file.events.len() as u32).to_le_bytes());
         let guid_bytes = crate::movie::guid_to_bytes(&self.movie.file.guid);
         out.extend_from_slice(&guid_bytes);
-        out
     }
 
     pub fn capture_rewind_state(&mut self) {
@@ -3861,7 +3993,17 @@ impl Emulator {
         if self.cart.is_none() {
             return;
         }
-        let state = self.save_state_to_bytes();
+        let mut state = if self.rewind_states.len() >= REWIND_MAX_STATES || self.rewind_total_bytes >= REWIND_MAX_BYTES {
+            if let Some(old) = self.rewind_states.pop_front() {
+                self.rewind_total_bytes = self.rewind_total_bytes.saturating_sub(old.len());
+                old
+            } else {
+                Vec::with_capacity(32768)
+            }
+        } else {
+            Vec::with_capacity(32768)
+        };
+        self.save_state_into(&mut state);
         self.rewind_total_bytes += state.len();
         self.rewind_states.push_back(state);
         while self.rewind_states.len() > REWIND_MAX_STATES || self.rewind_total_bytes > REWIND_MAX_BYTES {
@@ -4385,7 +4527,9 @@ impl Emulator {
             cart.with_mapper(|mapper, cart| {
                 mapper.load_mapper_registers(cart, &mapper_state, 0);
             });
-            cart.refresh_prg_bank_offsets();
+            cart.refresh_bank_offsets();
+            self.onebus_chr_routing_cart = cart.mapper_chip.onebus_chr_routing_ppu();
+            self.expansion_audio_type = cart.mapper_chip.expansion_audio_type();
         }
         }
         if p < data.len() {
@@ -4596,7 +4740,12 @@ impl Emulator {
             p += 4;
             if p + ra_len <= data.len() {
                 crate::ra::deserialize_progress(&data[p..p + ra_len]);
+                p += ra_len;
             }
+        }
+        if p + 3 <= data.len() && (p + 4 > data.len() || &data[p..p + 4] != Self::STATE_MOVIE_MAGIC) {
+            self.apu_dmc_lfsr = u16::from_le_bytes([data[p], data[p + 1]]);
+            self.apu_dmc_rate4 = data[p + 2] & 0x0F;
         }
         self.movie_validate_savestate_trailer(data)?;
         Ok(())

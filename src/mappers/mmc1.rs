@@ -531,6 +531,45 @@ impl Mapper for MapperMMC1 {
         Some(offsets)
     }
 
+    fn chr_bank_offsets(&self, cart: &Cartridge) -> Option<[usize; 8]> {
+        let len = if cart.using_chr_ram {
+            cart.chr_ram.len()
+        } else {
+            cart.chr_rom.len()
+        };
+        if len == 0 || (len & 0x3FF) != 0 {
+            return None;
+        }
+        let b0 = self.core.chr_offset(0x0000, len);
+        let b1 = self.core.chr_offset(0x1000, len);
+        Some([
+            b0 % len,
+            (b0 + 0x0400) % len,
+            (b0 + 0x0800) % len,
+            (b0 + 0x0C00) % len,
+            b1 % len,
+            (b1 + 0x0400) % len,
+            (b1 + 0x0800) % len,
+            (b1 + 0x0C00) % len,
+        ])
+    }
+
+    fn nt_bank_offsets(&self, cart: &Cartridge) -> Option<[usize; 4]> {
+        if cart.alternative_nametable_arrangement {
+            return None;
+        }
+        let mut offsets = [0; 4];
+        for i in 0..4 {
+            let mirrored = mmc1_mirror_for_ppu(
+                &self.core,
+                cart.nametable_horizontal_mirroring,
+                0x2000 + (i as u16) * 0x0400,
+            );
+            offsets[i] = (mirrored & 0x7FF) as usize;
+        }
+        Some(offsets)
+    }
+
     fn mirror_nametable(&self, cart: &Cartridge, address: u16) -> u16 {
         self.core.mirror_nametable(cart, address)
     }

@@ -197,6 +197,10 @@ impl Mapper for Mapper91 {
                 is_nes20: false,
                 prg_bank_offsets: [0; 8],
                 prg_bank_offsets_valid: false,
+                chr_bank_offsets: [0; 8],
+                chr_bank_offsets_valid: false,
+                nt_bank_offsets: [0; 4],
+                nt_bank_offsets_valid: false,
             };
             let mirrored = self.mirror_nametable(&dummy, address);
             new_addr_bus |= vram[(mirrored & 0x7FF) as usize] as u16;

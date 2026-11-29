@@ -175,6 +175,18 @@ impl Mapper for MapperNROM {
         Some(offsets)
     }
 
+    fn chr_bank_offsets(&self, cart: &Cartridge) -> Option<[usize; 8]> {
+        crate::mapper::fixed_chr_bank_offsets(cart, 0)
+    }
+
+    fn nt_bank_offsets(&self, cart: &Cartridge) -> Option<[usize; 4]> {
+        if cart.alternative_nametable_arrangement {
+            None
+        } else {
+            Some(crate::mapper::standard_nt_bank_offsets(cart.nametable_horizontal_mirroring))
+        }
+    }
+
     fn mirror_nametable(&self, cart: &Cartridge, address: u16) -> u16 {
         mirror_address(
             cart.alternative_nametable_arrangement,

@@ -49,6 +49,14 @@ impl Mapper for Mapper66 {
         Some(offsets)
     }
 
+    fn chr_bank_offsets(&self, cart: &Cartridge) -> Option<[usize; 8]> {
+        crate::mapper::fixed_chr_bank_offsets(cart, (self.bank_select & 0x03) as usize)
+    }
+
+    fn nt_bank_offsets(&self, cart: &Cartridge) -> Option<[usize; 4]> {
+        Some(crate::mapper::standard_nt_bank_offsets(cart.nametable_horizontal_mirroring))
+    }
+
     fn mirror_nametable(&self, cart: &Cartridge, address: u16) -> u16 {
         if cart.nametable_horizontal_mirroring {
             (address & 0x33FF) | ((address & 0x0800) >> 1)

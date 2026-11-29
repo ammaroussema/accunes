@@ -93,7 +93,7 @@ impl Emulator {
 
         // in cycle 0, we fetch the opcode
         if self.operation_cycle == 0 {
-            if self.breakpoints.contains(&self.program_counter)
+            if (!self.breakpoints.is_empty() && self.breakpoints.contains(&self.program_counter))
                 || self.step_over_target == Some(self.program_counter)
             {
                 self.step_over_target = None;

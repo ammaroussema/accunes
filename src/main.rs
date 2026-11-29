@@ -55,9 +55,11 @@ use audio::AudioRingBuffer;
 use std::thread;
 use std::time::{Duration, Instant};
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use winit::event::{Event as WinitEvent, WindowEvent};
-use winit::event_loop::{EventLoop, ControlFlow};
-use winit::window::{WindowBuilder, Icon};
+use winit::application::ApplicationHandler;
+use winit::event::WindowEvent;
+use winit::event_loop::{ActiveEventLoop, ControlFlow, EventLoop};
+use winit::keyboard::PhysicalKey;
+use winit::window::{Icon, Window, WindowId};
 use font8x8::UnicodeFonts;
 use gilrs::Gilrs;
 #[cfg(not(target_arch = "wasm32"))]
@@ -105,6 +107,8 @@ fn mouse_button_str(button: &winit::event::MouseButton) -> String {
         winit::event::MouseButton::Left => "MouseLeft".to_string(),
         winit::event::MouseButton::Right => "MouseRight".to_string(),
         winit::event::MouseButton::Middle => "MouseMiddle".to_string(),
+        winit::event::MouseButton::Back => "MouseBack".to_string(),
+        winit::event::MouseButton::Forward => "MouseForward".to_string(),
         winit::event::MouseButton::Other(n) => format!("MouseOther({})", n),
     }
 }
@@ -452,87 +456,87 @@ fn compute_vs_ppu_variant(game: &DipGame, dip_val: u8, crc: u32) -> u8 {
     }
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
-fn format_key_name(code: winit::event::VirtualKeyCode) -> String {
+fn format_key_name(code: winit::keyboard::KeyCode) -> String {
     match code {
-        winit::event::VirtualKeyCode::A => "A".to_string(),
-        winit::event::VirtualKeyCode::B => "B".to_string(),
-        winit::event::VirtualKeyCode::C => "C".to_string(),
-        winit::event::VirtualKeyCode::D => "D".to_string(),
-        winit::event::VirtualKeyCode::E => "E".to_string(),
-        winit::event::VirtualKeyCode::F => "F".to_string(),
-        winit::event::VirtualKeyCode::G => "G".to_string(),
-        winit::event::VirtualKeyCode::H => "H".to_string(),
-        winit::event::VirtualKeyCode::I => "I".to_string(),
-        winit::event::VirtualKeyCode::J => "J".to_string(),
-        winit::event::VirtualKeyCode::K => "K".to_string(),
-        winit::event::VirtualKeyCode::L => "L".to_string(),
-        winit::event::VirtualKeyCode::M => "M".to_string(),
-        winit::event::VirtualKeyCode::N => "N".to_string(),
-        winit::event::VirtualKeyCode::O => "O".to_string(),
-        winit::event::VirtualKeyCode::P => "P".to_string(),
-        winit::event::VirtualKeyCode::Q => "Q".to_string(),
-        winit::event::VirtualKeyCode::R => "R".to_string(),
-        winit::event::VirtualKeyCode::S => "S".to_string(),
-        winit::event::VirtualKeyCode::T => "T".to_string(),
-        winit::event::VirtualKeyCode::U => "U".to_string(),
-        winit::event::VirtualKeyCode::V => "V".to_string(),
-        winit::event::VirtualKeyCode::W => "W".to_string(),
-        winit::event::VirtualKeyCode::X => "X".to_string(),
-        winit::event::VirtualKeyCode::Y => "Y".to_string(),
-        winit::event::VirtualKeyCode::Z => "Z".to_string(),
-        winit::event::VirtualKeyCode::Escape => "Esc".to_string(),
-        winit::event::VirtualKeyCode::Return => "Enter".to_string(),
-        winit::event::VirtualKeyCode::Space => "Space".to_string(),
-        winit::event::VirtualKeyCode::Tab => "Tab".to_string(),
-        winit::event::VirtualKeyCode::Back => "Backspace".to_string(),
-        winit::event::VirtualKeyCode::Delete => "Delete".to_string(),
-        winit::event::VirtualKeyCode::Insert => "Insert".to_string(),
-        winit::event::VirtualKeyCode::Home => "Home".to_string(),
-        winit::event::VirtualKeyCode::End => "End".to_string(),
-        winit::event::VirtualKeyCode::PageUp => "PageUp".to_string(),
-        winit::event::VirtualKeyCode::PageDown => "PageDown".to_string(),
-        winit::event::VirtualKeyCode::Key0 => "0".to_string(),
-        winit::event::VirtualKeyCode::Key1 => "1".to_string(),
-        winit::event::VirtualKeyCode::Key2 => "2".to_string(),
-        winit::event::VirtualKeyCode::Key3 => "3".to_string(),
-        winit::event::VirtualKeyCode::Key4 => "4".to_string(),
-        winit::event::VirtualKeyCode::Key5 => "5".to_string(),
-        winit::event::VirtualKeyCode::Key6 => "6".to_string(),
-        winit::event::VirtualKeyCode::Key7 => "7".to_string(),
-        winit::event::VirtualKeyCode::Key8 => "8".to_string(),
-        winit::event::VirtualKeyCode::Key9 => "9".to_string(),
-        winit::event::VirtualKeyCode::Numpad0 => "Num0".to_string(),
-        winit::event::VirtualKeyCode::Numpad1 => "Num1".to_string(),
-        winit::event::VirtualKeyCode::Numpad2 => "Num2".to_string(),
-        winit::event::VirtualKeyCode::Numpad3 => "Num3".to_string(),
-        winit::event::VirtualKeyCode::Numpad4 => "Num4".to_string(),
-        winit::event::VirtualKeyCode::Numpad5 => "Num5".to_string(),
-        winit::event::VirtualKeyCode::Numpad6 => "Num6".to_string(),
-        winit::event::VirtualKeyCode::Numpad7 => "Num7".to_string(),
-        winit::event::VirtualKeyCode::Numpad8 => "Num8".to_string(),
-        winit::event::VirtualKeyCode::Numpad9 => "Num9".to_string(),
-        winit::event::VirtualKeyCode::F1 => "F1".to_string(),
-        winit::event::VirtualKeyCode::F2 => "F2".to_string(),
-        winit::event::VirtualKeyCode::F3 => "F3".to_string(),
-        winit::event::VirtualKeyCode::F4 => "F4".to_string(),
-        winit::event::VirtualKeyCode::F5 => "F5".to_string(),
-        winit::event::VirtualKeyCode::F6 => "F6".to_string(),
-        winit::event::VirtualKeyCode::F7 => "F7".to_string(),
-        winit::event::VirtualKeyCode::F8 => "F8".to_string(),
-        winit::event::VirtualKeyCode::F9 => "F9".to_string(),
-        winit::event::VirtualKeyCode::F10 => "F10".to_string(),
-        winit::event::VirtualKeyCode::F11 => "F11".to_string(),
-        winit::event::VirtualKeyCode::F12 => "F12".to_string(),
-        winit::event::VirtualKeyCode::Equals => "+".to_string(),
-        winit::event::VirtualKeyCode::Minus => "-".to_string(),
-        winit::event::VirtualKeyCode::NumpadAdd => "NumPlus".to_string(),
-        winit::event::VirtualKeyCode::NumpadSubtract => "NumMinus".to_string(),
-        winit::event::VirtualKeyCode::Up => "Up".to_string(),
-        winit::event::VirtualKeyCode::Down => "Down".to_string(),
-        winit::event::VirtualKeyCode::Left => "Left".to_string(),
-        winit::event::VirtualKeyCode::Right => "Right".to_string(),
+        winit::keyboard::KeyCode::KeyA => "A".to_string(),
+        winit::keyboard::KeyCode::KeyB => "B".to_string(),
+        winit::keyboard::KeyCode::KeyC => "C".to_string(),
+        winit::keyboard::KeyCode::KeyD => "D".to_string(),
+        winit::keyboard::KeyCode::KeyE => "E".to_string(),
+        winit::keyboard::KeyCode::KeyF => "F".to_string(),
+        winit::keyboard::KeyCode::KeyG => "G".to_string(),
+        winit::keyboard::KeyCode::KeyH => "H".to_string(),
+        winit::keyboard::KeyCode::KeyI => "I".to_string(),
+        winit::keyboard::KeyCode::KeyJ => "J".to_string(),
+        winit::keyboard::KeyCode::KeyK => "K".to_string(),
+        winit::keyboard::KeyCode::KeyL => "L".to_string(),
+        winit::keyboard::KeyCode::KeyM => "M".to_string(),
+        winit::keyboard::KeyCode::KeyN => "N".to_string(),
+        winit::keyboard::KeyCode::KeyO => "O".to_string(),
+        winit::keyboard::KeyCode::KeyP => "P".to_string(),
+        winit::keyboard::KeyCode::KeyQ => "Q".to_string(),
+        winit::keyboard::KeyCode::KeyR => "R".to_string(),
+        winit::keyboard::KeyCode::KeyS => "S".to_string(),
+        winit::keyboard::KeyCode::KeyT => "T".to_string(),
+        winit::keyboard::KeyCode::KeyU => "U".to_string(),
+        winit::keyboard::KeyCode::KeyV => "V".to_string(),
+        winit::keyboard::KeyCode::KeyW => "W".to_string(),
+        winit::keyboard::KeyCode::KeyX => "X".to_string(),
+        winit::keyboard::KeyCode::KeyY => "Y".to_string(),
+        winit::keyboard::KeyCode::KeyZ => "Z".to_string(),
+        winit::keyboard::KeyCode::Escape => "Esc".to_string(),
+        winit::keyboard::KeyCode::Enter => "Enter".to_string(),
+        winit::keyboard::KeyCode::Space => "Space".to_string(),
+        winit::keyboard::KeyCode::Tab => "Tab".to_string(),
+        winit::keyboard::KeyCode::Backspace => "Backspace".to_string(),
+        winit::keyboard::KeyCode::Delete => "Delete".to_string(),
+        winit::keyboard::KeyCode::Insert => "Insert".to_string(),
+        winit::keyboard::KeyCode::Home => "Home".to_string(),
+        winit::keyboard::KeyCode::End => "End".to_string(),
+        winit::keyboard::KeyCode::PageUp => "PageUp".to_string(),
+        winit::keyboard::KeyCode::PageDown => "PageDown".to_string(),
+        winit::keyboard::KeyCode::Digit0 => "0".to_string(),
+        winit::keyboard::KeyCode::Digit1 => "1".to_string(),
+        winit::keyboard::KeyCode::Digit2 => "2".to_string(),
+        winit::keyboard::KeyCode::Digit3 => "3".to_string(),
+        winit::keyboard::KeyCode::Digit4 => "4".to_string(),
+        winit::keyboard::KeyCode::Digit5 => "5".to_string(),
+        winit::keyboard::KeyCode::Digit6 => "6".to_string(),
+        winit::keyboard::KeyCode::Digit7 => "7".to_string(),
+        winit::keyboard::KeyCode::Digit8 => "8".to_string(),
+        winit::keyboard::KeyCode::Digit9 => "9".to_string(),
+        winit::keyboard::KeyCode::Numpad0 => "Num0".to_string(),
+        winit::keyboard::KeyCode::Numpad1 => "Num1".to_string(),
+        winit::keyboard::KeyCode::Numpad2 => "Num2".to_string(),
+        winit::keyboard::KeyCode::Numpad3 => "Num3".to_string(),
+        winit::keyboard::KeyCode::Numpad4 => "Num4".to_string(),
+        winit::keyboard::KeyCode::Numpad5 => "Num5".to_string(),
+        winit::keyboard::KeyCode::Numpad6 => "Num6".to_string(),
+        winit::keyboard::KeyCode::Numpad7 => "Num7".to_string(),
+        winit::keyboard::KeyCode::Numpad8 => "Num8".to_string(),
+        winit::keyboard::KeyCode::Numpad9 => "Num9".to_string(),
+        winit::keyboard::KeyCode::F1 => "F1".to_string(),
+        winit::keyboard::KeyCode::F2 => "F2".to_string(),
+        winit::keyboard::KeyCode::F3 => "F3".to_string(),
+        winit::keyboard::KeyCode::F4 => "F4".to_string(),
+        winit::keyboard::KeyCode::F5 => "F5".to_string(),
+        winit::keyboard::KeyCode::F6 => "F6".to_string(),
+        winit::keyboard::KeyCode::F7 => "F7".to_string(),
+        winit::keyboard::KeyCode::F8 => "F8".to_string(),
+        winit::keyboard::KeyCode::F9 => "F9".to_string(),
+        winit::keyboard::KeyCode::F10 => "F10".to_string(),
+        winit::keyboard::KeyCode::F11 => "F11".to_string(),
+        winit::keyboard::KeyCode::F12 => "F12".to_string(),
+        winit::keyboard::KeyCode::Equal => "+".to_string(),
+        winit::keyboard::KeyCode::Minus => "-".to_string(),
+        winit::keyboard::KeyCode::NumpadAdd => "NumPlus".to_string(),
+        winit::keyboard::KeyCode::NumpadSubtract => "NumMinus".to_string(),
+        winit::keyboard::KeyCode::ArrowUp => "Up".to_string(),
+        winit::keyboard::KeyCode::ArrowDown => "Down".to_string(),
+        winit::keyboard::KeyCode::ArrowLeft => "Left".to_string(),
+        winit::keyboard::KeyCode::ArrowRight => "Right".to_string(),
         other => format!("{:?}", other),
     }
 }
@@ -554,7 +558,7 @@ fn format_hotkey_combo(ctrl: bool, shift: bool, alt: bool, key_name: &str, suffi
     }
 }
 
-fn hotkey_matches_base(binding: &str, ctrl: bool, shift: bool, alt: bool, keycode: winit::event::VirtualKeyCode) -> bool {
+fn hotkey_matches_base(binding: &str, ctrl: bool, shift: bool, alt: bool, keycode: winit::keyboard::KeyCode) -> bool {
     let req_ctrl = binding.contains("Ctrl");
     let req_shift = binding.contains("Shift");
     let req_alt = binding.contains("Alt");
@@ -598,29 +602,29 @@ fn hotkey_matches_base(binding: &str, ctrl: bool, shift: bool, alt: bool, keycod
     if is_plus {
         return matches!(
             keycode,
-            winit::event::VirtualKeyCode::Equals | winit::event::VirtualKeyCode::NumpadAdd
+            winit::keyboard::KeyCode::Equal | winit::keyboard::KeyCode::NumpadAdd
         );
     }
     if is_minus {
         return matches!(
             keycode,
-            winit::event::VirtualKeyCode::Minus | winit::event::VirtualKeyCode::NumpadSubtract
+            winit::keyboard::KeyCode::Minus | winit::keyboard::KeyCode::NumpadSubtract
         );
     }
     false
 }
 
-fn keycode_to_digit(code: winit::event::VirtualKeyCode) -> Option<usize> {
+fn keycode_to_digit(code: winit::keyboard::KeyCode) -> Option<usize> {
     match code {
-        winit::event::VirtualKeyCode::Key1 | winit::event::VirtualKeyCode::Numpad1 => Some(1),
-        winit::event::VirtualKeyCode::Key2 | winit::event::VirtualKeyCode::Numpad2 => Some(2),
-        winit::event::VirtualKeyCode::Key3 | winit::event::VirtualKeyCode::Numpad3 => Some(3),
-        winit::event::VirtualKeyCode::Key4 | winit::event::VirtualKeyCode::Numpad4 => Some(4),
-        winit::event::VirtualKeyCode::Key5 | winit::event::VirtualKeyCode::Numpad5 => Some(5),
-        winit::event::VirtualKeyCode::Key6 | winit::event::VirtualKeyCode::Numpad6 => Some(6),
-        winit::event::VirtualKeyCode::Key7 | winit::event::VirtualKeyCode::Numpad7 => Some(7),
-        winit::event::VirtualKeyCode::Key8 | winit::event::VirtualKeyCode::Numpad8 => Some(8),
-        winit::event::VirtualKeyCode::Key9 | winit::event::VirtualKeyCode::Numpad9 => Some(9),
+        winit::keyboard::KeyCode::Digit1 | winit::keyboard::KeyCode::Numpad1 => Some(1),
+        winit::keyboard::KeyCode::Digit2 | winit::keyboard::KeyCode::Numpad2 => Some(2),
+        winit::keyboard::KeyCode::Digit3 | winit::keyboard::KeyCode::Numpad3 => Some(3),
+        winit::keyboard::KeyCode::Digit4 | winit::keyboard::KeyCode::Numpad4 => Some(4),
+        winit::keyboard::KeyCode::Digit5 | winit::keyboard::KeyCode::Numpad5 => Some(5),
+        winit::keyboard::KeyCode::Digit6 | winit::keyboard::KeyCode::Numpad6 => Some(6),
+        winit::keyboard::KeyCode::Digit7 | winit::keyboard::KeyCode::Numpad7 => Some(7),
+        winit::keyboard::KeyCode::Digit8 | winit::keyboard::KeyCode::Numpad8 => Some(8),
+        winit::keyboard::KeyCode::Digit9 | winit::keyboard::KeyCode::Numpad9 => Some(9),
         _ => None,
     }
 }
@@ -769,7 +773,7 @@ fn open_movie_confirm(ms: &mut MenuState, text: &str, save_label: &str, discard_
     ms.movie_confirm_action = action;
 }
 
-// ─────────────────────────────────────────────────────────────────────────────
+// â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 #[derive(Clone, Debug, PartialEq)]
 enum MovieConfirmAction {
@@ -1375,7 +1379,7 @@ const MEGAMAN_COLORS: UiColors = UiColors {
     dip_on_fill: 0xFF00CCFF,
 };
 
-const APP_VERSION: &str = "1.8.1";
+const APP_VERSION: &str = "1.8.2";
 
 fn strip_version_prefix(s: &str) -> &str {
     s.trim_start_matches(|c: char| c.is_ascii_alphabetic())
@@ -3846,10 +3850,10 @@ enum EmuCommand {
 fn init_audio(device: &cpal::Device, phase_inc: Arc<Mutex<f64>>, audio_buffer: Arc<Mutex<AudioRingBuffer>>) -> (u32, cpal::Stream) {
     let supported = device.default_output_config().expect("Failed to get default output config");
     let channels = supported.channels() as usize;
-    let sample_rate = supported.sample_rate().0;
+    let sample_rate = supported.sample_rate();
 
     let stream = device.build_output_stream(
-        &supported.into(),
+        supported.into(),
         make_audio_callback(audio_buffer.clone(), channels, phase_inc),
         |err| eprintln!("Audio error: {}", err),
         None,
@@ -4003,15 +4007,11 @@ fn main() {
     let (width, height) = icon_rgba.dimensions();
     let icon = Icon::from_rgba(icon_rgba.to_vec(), width, height).expect("Failed to create icon");
 
-    let event_loop = EventLoop::new();
-    let window = WindowBuilder::new()
-        .with_title("AccuNES 1.8.1")
+    let event_loop = EventLoop::new().expect("Failed to create event loop");
+    let window_attrs = Window::default_attributes()
+        .with_title("AccuNES 1.8.2")
         .with_inner_size(winit::dpi::PhysicalSize::new(window_width, window_height))
-        .with_window_icon(Some(icon))
-        .build(&event_loop)
-        .expect("Failed to create window");
-
-    let gpu_renderer = Rc::new(RefCell::new(gpu::GpuRenderer::new(&window).expect("Failed to initialize GPU renderer")));
+        .with_window_icon(Some(icon));
 
     let emu = Arc::new(Mutex::new(Emulator::new()));
     {
@@ -4229,10 +4229,8 @@ fn main() {
     let aspect_ratio = Rc::new(RefCell::new(config::load_aspect_ratio()));
     let palette_mode = Rc::new(RefCell::new(config::load_palette_mode()));
     let video_filter = Rc::new(RefCell::new(config::load_video_filter()));
-    window.set_cursor_visible(!config::load_hide_mouse_cursor());
-    if config::load_fullscreen() {
-        window.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
-    }
+    let start_cursor_visible = !config::load_hide_mouse_cursor();
+    let start_fullscreen = config::load_fullscreen();
 
     let rom_loaded = Rc::new(RefCell::new(false));
     let current_rom = Rc::new(RefCell::new(Option::<String>::None));
@@ -4352,25 +4350,21 @@ fn main() {
                 let mut state = update_state.lock().unwrap();
                 *state = UpdateCheckState::Checking;
             }
-            let tls = match ureq::native_tls::TlsConnector::new() {
-                Ok(c) => c,
-                Err(_) => {
-                    let mut state = update_state.lock().unwrap();
-                    *state = UpdateCheckState::Idle;
-                    auto_started.store(false, Ordering::Relaxed);
-                    return;
-                }
-            };
-            let agent = ureq::AgentBuilder::new()
-                .tls_connector(std::sync::Arc::new(tls))
+            let config = ureq::Agent::config_builder()
+                .tls_config(
+                    ureq::tls::TlsConfig::builder()
+                        .provider(ureq::tls::TlsProvider::NativeTls)
+                        .build(),
+                )
                 .build();
+            let agent = ureq::Agent::new_with_config(config);
             match agent
                 .get("https://api.github.com/repos/ammaroussema/accunes/releases/latest")
-                .set("User-Agent", "AccuNES")
+                .header("User-Agent", "AccuNES")
                 .call()
             {
-                Ok(response) => {
-                    match response.into_json::<serde_json::Value>() {
+                Ok(mut response) => {
+                    match response.body_mut().read_json::<serde_json::Value>() {
                         Ok(json) => {
                             let tag = json["tag_name"].as_str().unwrap_or("unknown").to_string();
                             let raw_date = json["published_at"].as_str().unwrap_or("").to_string();
@@ -4416,8 +4410,7 @@ fn main() {
     let frame_advance_pending = Arc::new(AtomicU32::new(0));
     let speed_scale = Arc::new(AtomicU32::new(SPEED_DEFAULT));
 
-    let window = Arc::new(window);
-    let gpu_clone = gpu_renderer.clone();
+    // window & gpu_renderer are created in ApplicationHandler::resumed
     let menu_state_clone = menu_state.clone();
     let recent_roms_clone = recent_roms.clone();
     let quick_save_slot_clone = quick_save_slot.clone();
@@ -4634,9 +4627,10 @@ fn main() {
     let palette_mode_clone = palette_mode.clone();
     let video_filter_clone = video_filter.clone();
 
-    let screen_buffer = Arc::new(Mutex::new(vec![0u32; (NES_WIDTH * 2 * NES_HEIGHT) as usize]));
-    let ppu_out_buffer = Arc::new(Mutex::new(vec![0u16; (NES_WIDTH * 2 * NES_HEIGHT) as usize]));
+    let screen_buffer = Arc::new(Mutex::new(vec![0u32; (NES_WIDTH * NES_HEIGHT) as usize]));
+    let ppu_out_buffer = Arc::new(Mutex::new(vec![0u16; (NES_WIDTH * NES_HEIGHT) as usize]));
     let video_phase_flag = Arc::new(AtomicU32::new(0));
+    let needs_ppu_out_flag = Arc::new(AtomicBool::new(false));
     let (cmd_tx, cmd_rx) = mpsc::channel::<EmuCommand>();
     let exit_flag = Arc::new(AtomicBool::new(false));
     let rom_loaded_flag = Arc::new(AtomicBool::new(false));
@@ -4666,6 +4660,8 @@ fn main() {
     let ppu_out_video = ppu_out_buffer.clone();
     let video_phase_thread = video_phase_flag.clone();
     let video_phase_render = video_phase_flag.clone();
+    let needs_ppu_out_thread = needs_ppu_out_flag.clone();
+    let needs_ppu_out_ui = needs_ppu_out_flag.clone();
     let rom_loaded_flag_clone = rom_loaded_flag.clone();
     let disk_inserted_clone = disk_inserted_flag.clone();
     let resolved_region_ui = resolved_region_flag.clone();
@@ -4860,40 +4856,55 @@ fn main() {
                 lag_frame_count_thread.store(e.lag_frames as u32, Ordering::Relaxed);
                 lag_frame_is_lagging_thread.store(e.last_frame_was_lag, Ordering::Relaxed);
 
+                let copy_ppu_out = needs_ppu_out_thread.load(Ordering::Relaxed);
                 let mut screen = screen_out.lock().unwrap();
-                let mut ppu_raw = ppu_out_clone.lock().unwrap();
+                let mut ppu_raw = if copy_ppu_out {
+                    Some(ppu_out_clone.lock().unwrap())
+                } else {
+                    None
+                };
                 if let Some(ref sub) = e.vs_sub_system {
                     match e.vs_dual_screen_select {
                         1 => {
                             if screen.len() != 256 * 240 { screen.resize(256 * 240, 0); }
                             screen.copy_from_slice(&e.screen);
-                            if ppu_raw.len() != 256 * 240 { ppu_raw.resize(256 * 240, 0); }
-                            ppu_raw.copy_from_slice(&e.ppu_out);
+                            if let Some(ref mut ppu_raw) = ppu_raw {
+                                if ppu_raw.len() != 256 * 240 { ppu_raw.resize(256 * 240, 0); }
+                                ppu_raw.copy_from_slice(&e.ppu_out);
+                            }
                         }
                         2 => {
                             if screen.len() != 256 * 240 { screen.resize(256 * 240, 0); }
                             screen.copy_from_slice(&sub.screen);
-                            if ppu_raw.len() != 256 * 240 { ppu_raw.resize(256 * 240, 0); }
-                            ppu_raw.copy_from_slice(&sub.ppu_out);
+                            if let Some(ref mut ppu_raw) = ppu_raw {
+                                if ppu_raw.len() != 256 * 240 { ppu_raw.resize(256 * 240, 0); }
+                                ppu_raw.copy_from_slice(&sub.ppu_out);
+                            }
                         }
                         _ => {
                             if screen.len() != 512 * 240 { screen.resize(512 * 240, 0); }
-                            if ppu_raw.len() != 512 * 240 { ppu_raw.resize(512 * 240, 0); }
+                            if let Some(ref mut ppu_raw) = ppu_raw {
+                                if ppu_raw.len() != 512 * 240 { ppu_raw.resize(512 * 240, 0); }
+                            }
                             for y in 0..240 {
                                 let src_y = y * 256;
                                 let dest_y = y * 512;
                                 screen[dest_y..dest_y + 256].copy_from_slice(&e.screen[src_y..src_y + 256]);
                                 screen[dest_y + 256..dest_y + 512].copy_from_slice(&sub.screen[src_y..src_y + 256]);
-                                ppu_raw[dest_y..dest_y + 256].copy_from_slice(&e.ppu_out[src_y..src_y + 256]);
-                                ppu_raw[dest_y + 256..dest_y + 512].copy_from_slice(&sub.ppu_out[src_y..src_y + 256]);
+                                if let Some(ref mut ppu_raw) = ppu_raw {
+                                    ppu_raw[dest_y..dest_y + 256].copy_from_slice(&e.ppu_out[src_y..src_y + 256]);
+                                    ppu_raw[dest_y + 256..dest_y + 512].copy_from_slice(&sub.ppu_out[src_y..src_y + 256]);
+                                }
                             }
                         }
                     }
                 } else {
                     if screen.len() != 256 * 240 { screen.resize(256 * 240, 0); }
                     screen.copy_from_slice(&e.screen);
-                    if ppu_raw.len() != 256 * 240 { ppu_raw.resize(256 * 240, 0); }
-                    ppu_raw.copy_from_slice(&e.ppu_out);
+                    if let Some(ref mut ppu_raw) = ppu_raw {
+                        if ppu_raw.len() != 256 * 240 { ppu_raw.resize(256 * 240, 0); }
+                        ppu_raw.copy_from_slice(&e.ppu_out);
+                    }
                 }
                 video_phase_thread.store(e.video_phase, Ordering::Relaxed);
             }
@@ -4945,6 +4956,10 @@ fn main() {
     let mut last_surface_size: (u32, u32) = (0, 0);
     let mut last_fast_forward: bool = false;
     let mut ui_buffer: Vec<u32> = Vec::new();
+    let mut prev_ui_buffer: Vec<u32> = Vec::new();
+    let mut prev_ui_size: (usize, usize) = (0, 0);
+    let mut screen_scratch: Vec<u32> = Vec::new();
+    let mut ppu_scratch: Vec<u16> = Vec::new();
     let mut open_chord_time: Option<Instant> = None;
     let mut save_chord_time: Option<Instant> = None;
     let mut load_chord_time: Option<Instant> = None;
@@ -4972,8 +4987,61 @@ fn main() {
         }
     };
 
-    event_loop.run(move |event, _, control_flow| {
-        *control_flow = ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(4));
+    enum AppEvent {
+        Window(WindowEvent),
+        AboutToWait,
+    }
+
+    struct AccuNesApp<F> {
+        window_attrs: Option<winit::window::WindowAttributes>,
+        start_cursor_visible: bool,
+        start_fullscreen: bool,
+        window: Option<Arc<Window>>,
+        gpu: Option<Rc<RefCell<gpu::GpuRenderer>>>,
+        handler: F,
+    }
+
+    impl<F> ApplicationHandler for AccuNesApp<F>
+    where
+        F: FnMut(AppEvent, &ActiveEventLoop, &Arc<Window>, &Rc<RefCell<gpu::GpuRenderer>>),
+    {
+        fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+            if self.window.is_none() {
+                let attrs = self.window_attrs.take().unwrap_or_default();
+                let win = Arc::new(event_loop.create_window(attrs).expect("Failed to create window"));
+                win.set_cursor_visible(self.start_cursor_visible);
+                if self.start_fullscreen {
+                    win.set_fullscreen(Some(winit::window::Fullscreen::Borderless(None)));
+                }
+                let renderer = Rc::new(RefCell::new(
+                    gpu::GpuRenderer::new(win.clone()).expect("Failed to initialize GPU renderer"),
+                ));
+                self.window = Some(win);
+                self.gpu = Some(renderer);
+            }
+        }
+
+        fn window_event(&mut self, event_loop: &ActiveEventLoop, _id: WindowId, event: WindowEvent) {
+            if let (Some(win), Some(gpu)) = (self.window.as_ref(), self.gpu.as_ref()) {
+                (self.handler)(AppEvent::Window(event), event_loop, win, gpu);
+            }
+        }
+
+        fn about_to_wait(&mut self, event_loop: &ActiveEventLoop) {
+            event_loop.set_control_flow(ControlFlow::WaitUntil(Instant::now() + Duration::from_millis(4)));
+            if let (Some(win), Some(gpu)) = (self.window.as_ref(), self.gpu.as_ref()) {
+                (self.handler)(AppEvent::AboutToWait, event_loop, win, gpu);
+            }
+        }
+    }
+
+    let mut app = AccuNesApp {
+        window_attrs: Some(window_attrs),
+        start_cursor_visible,
+        start_fullscreen,
+        window: None,
+        gpu: None,
+        handler: move |event: AppEvent, event_loop: &ActiveEventLoop, window: &Arc<Window>, gpu_clone: &Rc<RefCell<gpu::GpuRenderer>>| {
 
         const GP_DEFAULTS: [&str; 10] = ["South", "East", "West", "North", "Select", "Start", "DPadUp", "DPadDown", "DPadLeft", "DPadRight"];
         while let Some(gilrs_event) = gilrs.as_mut().and_then(|g| g.next_event()) {
@@ -5598,10 +5666,7 @@ fn main() {
         }
 
         match event {
-            WinitEvent::WindowEvent {
-                event: WindowEvent::CloseRequested,
-                ..
-            } => {
+            AppEvent::Window(WindowEvent::CloseRequested) => {
                 if emu_clone.lock().unwrap().movie.has_unsaved_content() {
                     let mut ms = menu_state_clone.borrow_mut();
                     open_movie_confirm(&mut ms, "Save the current movie before exiting?", "Save & Exit", "Discard & Exit", MovieConfirmAction::Quit);
@@ -5618,104 +5683,91 @@ fn main() {
                         emu_clone.lock().unwrap().save_battle_box();
                     }
                     ra::shutdown();
-                    *control_flow = ControlFlow::Exit;
+                    event_loop.exit();
                 }
             }
-            WinitEvent::WindowEvent {
-                event: WindowEvent::Resized(_),
-                ..
-            } => {
+            AppEvent::Window(WindowEvent::Resized(_)) => {
 
             }
-            WinitEvent::WindowEvent {
-                event: WindowEvent::Focused(gained),
-                ..
-            } => {
+            AppEvent::Window(WindowEvent::Focused(gained)) => {
                 if *pause_on_lost_focus_clone.borrow() && *rom_loaded_clone.borrow() {
                     paused_clone.store(!gained, Ordering::Relaxed);
                 }
             }
-            WinitEvent::WindowEvent {
-                event: WindowEvent::ModifiersChanged(modifiers),
-                ..
-            } => {
-                modifiers_ctrl_clone.store(modifiers.ctrl(), Ordering::Relaxed);
-                modifiers_shift_clone.store(modifiers.shift(), Ordering::Relaxed);
-                modifiers_alt_clone.store(modifiers.alt(), Ordering::Relaxed);
-                barcode_ctrl_clone.store(modifiers.ctrl(), Ordering::Relaxed);
+            AppEvent::Window(WindowEvent::ModifiersChanged(modifiers)) => {
+                let st = modifiers.state();
+                modifiers_ctrl_clone.store(st.control_key(), Ordering::Relaxed);
+                modifiers_shift_clone.store(st.shift_key(), Ordering::Relaxed);
+                modifiers_alt_clone.store(st.alt_key(), Ordering::Relaxed);
+                barcode_ctrl_clone.store(st.control_key(), Ordering::Relaxed);
             }
-            WinitEvent::WindowEvent {
-                event: WindowEvent::ReceivedCharacter(c),
+            AppEvent::Window(WindowEvent::KeyboardInput {
+                event: ref key_event,
                 ..
-            } => {
-                if !c.is_control() {
-                    let mut ms = menu_state_clone.borrow_mut();
-                    if ms.show_cheat_edit_dialog {
-                        if ms.cheat_edit_focus == 0 {
-                            let caret = ms.cheat_edit_desc_caret.min(ms.cheat_edit_desc.len());
-                            ms.cheat_edit_desc.insert(caret, c);
-                            ms.cheat_edit_desc_caret = caret + 1;
-                        } else {
-                            let c_up = c.to_ascii_uppercase();
-                            let caret = ms.cheat_edit_codes_caret.min(ms.cheat_edit_codes.len());
-                            ms.cheat_edit_codes.insert(caret, c_up);
-                            ms.cheat_edit_codes_caret = caret + 1;
+            }) => {
+                let pressed = key_event.state == winit::event::ElementState::Pressed;
+                if pressed {
+                    if let Some(ref text) = key_event.text {
+                        for c in text.chars() {
+                            if !c.is_control() {
+                                let mut ms = menu_state_clone.borrow_mut();
+                                if ms.show_cheat_edit_dialog {
+                                    if ms.cheat_edit_focus == 0 {
+                                        let caret = ms.cheat_edit_desc_caret.min(ms.cheat_edit_desc.len());
+                                        ms.cheat_edit_desc.insert(caret, c);
+                                        ms.cheat_edit_desc_caret = caret + 1;
+                                    } else {
+                                        let c_up = c.to_ascii_uppercase();
+                                        let caret = ms.cheat_edit_codes_caret.min(ms.cheat_edit_codes.len());
+                                        ms.cheat_edit_codes.insert(caret, c_up);
+                                        ms.cheat_edit_codes_caret = caret + 1;
+                                    }
+                                } else if ms.show_cheat_db_dialog {
+                                    let caret = ms.cheat_db_search_caret.min(ms.cheat_db_search.len());
+                                    ms.cheat_db_search.insert(caret, c);
+                                    ms.cheat_db_search_caret = caret + 1;
+                                    ms.cheat_db_games_scroll = 0;
+                                    ms.cheat_db_selected_game_idx = None;
+                                    ms.cheat_db_cheats_scroll = 0;
+                                    ms.cheat_db_selected_cheat_idx = None;
+                                } else if ms.show_ra_login {
+                                    if ms.ra_login_focus == 0 {
+                                        let caret = ms.ra_login_user_caret.min(ms.ra_login_user.len());
+                                        ms.ra_login_user.insert(caret, c);
+                                        ms.ra_login_user_caret = caret + 1;
+                                    } else {
+                                        let caret = ms.ra_login_pass_caret.min(ms.ra_login_pass.len());
+                                        ms.ra_login_pass.insert(caret, c);
+                                        ms.ra_login_pass_caret = caret + 1;
+                                    }
+                                } else if ms.show_debugger_window {
+                                    debugger::handle_debugger_char(&mut ms, c);
+                                } else if ms.show_header_window {
+                                    header_editor::handle_header_editor_char(&mut ms, c);
+                                } else if ms.show_ram_search_window {
+                                    ram_search::handle_ram_search_char(&mut ms, c);
+                                } else if ms.show_ram_watch_window {
+                                    ram_watch::handle_ram_watch_char(&mut ms, c);
+                                } else if ms.show_memory_watch_window {
+                                    memory_watch::handle_memory_watch_char(&mut ms, c);
+                                }
+                            }
                         }
-                    } else if ms.show_cheat_db_dialog {
-                        let caret = ms.cheat_db_search_caret.min(ms.cheat_db_search.len());
-                        ms.cheat_db_search.insert(caret, c);
-                        ms.cheat_db_search_caret = caret + 1;
-                        ms.cheat_db_games_scroll = 0;
-                        ms.cheat_db_selected_game_idx = None;
-                        ms.cheat_db_cheats_scroll = 0;
-                        ms.cheat_db_selected_cheat_idx = None;
-                    } else if ms.show_ra_login {
-                        if ms.ra_login_focus == 0 {
-                            let caret = ms.ra_login_user_caret.min(ms.ra_login_user.len());
-                            ms.ra_login_user.insert(caret, c);
-                            ms.ra_login_user_caret = caret + 1;
-                        } else {
-                            let caret = ms.ra_login_pass_caret.min(ms.ra_login_pass.len());
-                            ms.ra_login_pass.insert(caret, c);
-                            ms.ra_login_pass_caret = caret + 1;
-                        }
-                    } else if ms.show_debugger_window {
-                        debugger::handle_debugger_char(&mut ms, c);
-                    } else if ms.show_header_window {
-                        header_editor::handle_header_editor_char(&mut ms, c);
-                    } else if ms.show_ram_search_window {
-                        ram_search::handle_ram_search_char(&mut ms, c);
-                    } else if ms.show_ram_watch_window {
-                        ram_watch::handle_ram_watch_char(&mut ms, c);
-                    } else if ms.show_memory_watch_window {
-                        memory_watch::handle_memory_watch_char(&mut ms, c);
                     }
                 }
-            }
-            WinitEvent::WindowEvent {
-                event: WindowEvent::KeyboardInput {
-                    input: winit::event::KeyboardInput {
-                        virtual_keycode: Some(keycode),
-                        state,
-                        ..
-                    },
-                    ..
-                },
-                ..
-            } => {
-                let pressed = state == winit::event::ElementState::Pressed;
+                if let PhysicalKey::Code(keycode) = key_event.physical_key {
                 match keycode {
-                    winit::event::VirtualKeyCode::LControl
-                    | winit::event::VirtualKeyCode::RControl => {
+                    winit::keyboard::KeyCode::ControlLeft
+                    | winit::keyboard::KeyCode::ControlRight => {
                         barcode_ctrl_clone.store(pressed, Ordering::Relaxed);
                         modifiers_ctrl_clone.store(pressed, Ordering::Relaxed);
                     }
-                    winit::event::VirtualKeyCode::LShift
-                    | winit::event::VirtualKeyCode::RShift => {
+                    winit::keyboard::KeyCode::ShiftLeft
+                    | winit::keyboard::KeyCode::ShiftRight => {
                         modifiers_shift_clone.store(pressed, Ordering::Relaxed);
                     }
-                    winit::event::VirtualKeyCode::LAlt
-                    | winit::event::VirtualKeyCode::RAlt => {
+                    winit::keyboard::KeyCode::AltLeft
+                    | winit::keyboard::KeyCode::AltRight => {
                         modifiers_alt_clone.store(pressed, Ordering::Relaxed);
                     }
                     _ => {}
@@ -5729,46 +5781,46 @@ fn main() {
                     if pressed {
                         let ctrl = barcode_ctrl_clone.load(Ordering::Relaxed);
                         match keycode {
-                            winit::event::VirtualKeyCode::Key0 => barcode_insert_digit(&menu_state_clone, '0'),
-                            winit::event::VirtualKeyCode::Key1 => barcode_insert_digit(&menu_state_clone, '1'),
-                            winit::event::VirtualKeyCode::Key2 => barcode_insert_digit(&menu_state_clone, '2'),
-                            winit::event::VirtualKeyCode::Key3 => barcode_insert_digit(&menu_state_clone, '3'),
-                            winit::event::VirtualKeyCode::Key4 => barcode_insert_digit(&menu_state_clone, '4'),
-                            winit::event::VirtualKeyCode::Key5 => barcode_insert_digit(&menu_state_clone, '5'),
-                            winit::event::VirtualKeyCode::Key6 => barcode_insert_digit(&menu_state_clone, '6'),
-                            winit::event::VirtualKeyCode::Key7 => barcode_insert_digit(&menu_state_clone, '7'),
-                            winit::event::VirtualKeyCode::Key8 => barcode_insert_digit(&menu_state_clone, '8'),
-                            winit::event::VirtualKeyCode::Key9 => barcode_insert_digit(&menu_state_clone, '9'),
-                            winit::event::VirtualKeyCode::Numpad0 => barcode_insert_digit(&menu_state_clone, '0'),
-                            winit::event::VirtualKeyCode::Numpad1 => barcode_insert_digit(&menu_state_clone, '1'),
-                            winit::event::VirtualKeyCode::Numpad2 => barcode_insert_digit(&menu_state_clone, '2'),
-                            winit::event::VirtualKeyCode::Numpad3 => barcode_insert_digit(&menu_state_clone, '3'),
-                            winit::event::VirtualKeyCode::Numpad4 => barcode_insert_digit(&menu_state_clone, '4'),
-                            winit::event::VirtualKeyCode::Numpad5 => barcode_insert_digit(&menu_state_clone, '5'),
-                            winit::event::VirtualKeyCode::Numpad6 => barcode_insert_digit(&menu_state_clone, '6'),
-                            winit::event::VirtualKeyCode::Numpad7 => barcode_insert_digit(&menu_state_clone, '7'),
-                            winit::event::VirtualKeyCode::Numpad8 => barcode_insert_digit(&menu_state_clone, '8'),
-                            winit::event::VirtualKeyCode::Numpad9 => barcode_insert_digit(&menu_state_clone, '9'),
-                            winit::event::VirtualKeyCode::Back => barcode_backspace(&menu_state_clone),
-                            winit::event::VirtualKeyCode::Delete => barcode_delete(&menu_state_clone),
-                            winit::event::VirtualKeyCode::Left => barcode_move_caret(&menu_state_clone, -1, false),
-                            winit::event::VirtualKeyCode::Right => barcode_move_caret(&menu_state_clone, 1, false),
-                            winit::event::VirtualKeyCode::Home => barcode_home_end(&menu_state_clone, true),
-                            winit::event::VirtualKeyCode::End => barcode_home_end(&menu_state_clone, false),
-                            winit::event::VirtualKeyCode::A => {
+                            winit::keyboard::KeyCode::Digit0 => barcode_insert_digit(&menu_state_clone, '0'),
+                            winit::keyboard::KeyCode::Digit1 => barcode_insert_digit(&menu_state_clone, '1'),
+                            winit::keyboard::KeyCode::Digit2 => barcode_insert_digit(&menu_state_clone, '2'),
+                            winit::keyboard::KeyCode::Digit3 => barcode_insert_digit(&menu_state_clone, '3'),
+                            winit::keyboard::KeyCode::Digit4 => barcode_insert_digit(&menu_state_clone, '4'),
+                            winit::keyboard::KeyCode::Digit5 => barcode_insert_digit(&menu_state_clone, '5'),
+                            winit::keyboard::KeyCode::Digit6 => barcode_insert_digit(&menu_state_clone, '6'),
+                            winit::keyboard::KeyCode::Digit7 => barcode_insert_digit(&menu_state_clone, '7'),
+                            winit::keyboard::KeyCode::Digit8 => barcode_insert_digit(&menu_state_clone, '8'),
+                            winit::keyboard::KeyCode::Digit9 => barcode_insert_digit(&menu_state_clone, '9'),
+                            winit::keyboard::KeyCode::Numpad0 => barcode_insert_digit(&menu_state_clone, '0'),
+                            winit::keyboard::KeyCode::Numpad1 => barcode_insert_digit(&menu_state_clone, '1'),
+                            winit::keyboard::KeyCode::Numpad2 => barcode_insert_digit(&menu_state_clone, '2'),
+                            winit::keyboard::KeyCode::Numpad3 => barcode_insert_digit(&menu_state_clone, '3'),
+                            winit::keyboard::KeyCode::Numpad4 => barcode_insert_digit(&menu_state_clone, '4'),
+                            winit::keyboard::KeyCode::Numpad5 => barcode_insert_digit(&menu_state_clone, '5'),
+                            winit::keyboard::KeyCode::Numpad6 => barcode_insert_digit(&menu_state_clone, '6'),
+                            winit::keyboard::KeyCode::Numpad7 => barcode_insert_digit(&menu_state_clone, '7'),
+                            winit::keyboard::KeyCode::Numpad8 => barcode_insert_digit(&menu_state_clone, '8'),
+                            winit::keyboard::KeyCode::Numpad9 => barcode_insert_digit(&menu_state_clone, '9'),
+                            winit::keyboard::KeyCode::Backspace => barcode_backspace(&menu_state_clone),
+                            winit::keyboard::KeyCode::Delete => barcode_delete(&menu_state_clone),
+                            winit::keyboard::KeyCode::ArrowLeft => barcode_move_caret(&menu_state_clone, -1, false),
+                            winit::keyboard::KeyCode::ArrowRight => barcode_move_caret(&menu_state_clone, 1, false),
+                            winit::keyboard::KeyCode::Home => barcode_home_end(&menu_state_clone, true),
+                            winit::keyboard::KeyCode::End => barcode_home_end(&menu_state_clone, false),
+                            winit::keyboard::KeyCode::KeyA => {
                                 if ctrl { barcode_select_all(&menu_state_clone); }
                             }
-                            winit::event::VirtualKeyCode::V => {
+                            winit::keyboard::KeyCode::KeyV => {
                                 if ctrl { barcode_paste(&menu_state_clone); }
                             }
-                            winit::event::VirtualKeyCode::Return => {
+                            winit::keyboard::KeyCode::Enter => {
                                 let rc: Vec<u8> = menu_state_clone.borrow().barcode_input.bytes().collect();
                                 let _ = cmd_tx.send(EmuCommand::SetBarcode(rc));
                                 barcode_ctrl_clone.store(false, Ordering::Relaxed);
                                 menu_state_clone.borrow_mut().show_barcode_input = false;
                                 paused_clone.store(false, Ordering::Relaxed);
                             }
-                            winit::event::VirtualKeyCode::Escape => {
+                            winit::keyboard::KeyCode::Escape => {
                                 barcode_ctrl_clone.store(false, Ordering::Relaxed);
                                 menu_state_clone.borrow_mut().show_barcode_input = false;
                                 paused_clone.store(false, Ordering::Relaxed);
@@ -5783,14 +5835,14 @@ fn main() {
                     if pressed {
                         let mut ms = menu_state_clone.borrow_mut();
                         match keycode {
-                            winit::event::VirtualKeyCode::Escape => {
+                            winit::keyboard::KeyCode::Escape => {
                                 ms.show_ra_login = false;
                                 paused_clone.store(false, Ordering::Relaxed);
                             }
-                            winit::event::VirtualKeyCode::Tab => {
+                            winit::keyboard::KeyCode::Tab => {
                                 ms.ra_login_focus = 1 - ms.ra_login_focus;
                             }
-                            winit::event::VirtualKeyCode::Back => {
+                            winit::keyboard::KeyCode::Backspace => {
                                 if ms.ra_login_focus == 0 {
                                     if ms.ra_login_user_caret > 0 && ms.ra_login_user_caret <= ms.ra_login_user.len() {
                                         ms.ra_login_user_caret -= 1;
@@ -5805,7 +5857,7 @@ fn main() {
                                     }
                                 }
                             }
-                            winit::event::VirtualKeyCode::Delete => {
+                            winit::keyboard::KeyCode::Delete => {
                                 if ms.ra_login_focus == 0 {
                                     if ms.ra_login_user_caret < ms.ra_login_user.len() {
                                         let c = ms.ra_login_user_caret;
@@ -5818,21 +5870,21 @@ fn main() {
                                     }
                                 }
                             }
-                            winit::event::VirtualKeyCode::Left => {
+                            winit::keyboard::KeyCode::ArrowLeft => {
                                 if ms.ra_login_focus == 0 {
                                     ms.ra_login_user_caret = ms.ra_login_user_caret.saturating_sub(1);
                                 } else {
                                     ms.ra_login_pass_caret = ms.ra_login_pass_caret.saturating_sub(1);
                                 }
                             }
-                            winit::event::VirtualKeyCode::Right => {
+                            winit::keyboard::KeyCode::ArrowRight => {
                                 if ms.ra_login_focus == 0 {
                                     ms.ra_login_user_caret = (ms.ra_login_user_caret + 1).min(ms.ra_login_user.len());
                                 } else {
                                     ms.ra_login_pass_caret = (ms.ra_login_pass_caret + 1).min(ms.ra_login_pass.len());
                                 }
                             }
-                            winit::event::VirtualKeyCode::Return => {
+                            winit::keyboard::KeyCode::Enter => {
                                 let user = ms.ra_login_user.trim().to_string();
                                 let pass = ms.ra_login_pass.clone();
                                 if user.is_empty() || pass.is_empty() {
@@ -5864,7 +5916,7 @@ fn main() {
                 } {
                     if pressed {
                         let mut ms = menu_state_clone.borrow_mut();
-                        if keycode == winit::event::VirtualKeyCode::Escape {
+                        if keycode == winit::keyboard::KeyCode::Escape {
                             ms.show_achievements_window = false;
                         }
                     }
@@ -5874,7 +5926,7 @@ fn main() {
                 } {
                     if pressed {
                         let mut ms = menu_state_clone.borrow_mut();
-                        if keycode == winit::event::VirtualKeyCode::Escape {
+                        if keycode == winit::keyboard::KeyCode::Escape {
                             ms.show_ra_profile = false;
                             paused_clone.store(false, Ordering::Relaxed);
                         }
@@ -5888,7 +5940,7 @@ fn main() {
                     let ctrl = modifiers_ctrl_clone.load(Ordering::Relaxed);
                     if ms.show_cheat_edit_dialog {
                         match keycode {
-                            winit::event::VirtualKeyCode::Back => {
+                            winit::keyboard::KeyCode::Backspace => {
                                 if ms.cheat_edit_focus == 0 {
                                     if ms.cheat_edit_desc_caret > 0 && ms.cheat_edit_desc_caret <= ms.cheat_edit_desc.len() {
                                         ms.cheat_edit_desc_caret -= 1;
@@ -5903,7 +5955,7 @@ fn main() {
                                     }
                                 }
                             }
-                            winit::event::VirtualKeyCode::Delete => {
+                            winit::keyboard::KeyCode::Delete => {
                                 if ms.cheat_edit_focus == 0 {
                                     if ms.cheat_edit_desc_caret < ms.cheat_edit_desc.len() {
                                         let c = ms.cheat_edit_desc_caret;
@@ -5916,24 +5968,24 @@ fn main() {
                                     }
                                 }
                             }
-                            winit::event::VirtualKeyCode::Left => {
+                            winit::keyboard::KeyCode::ArrowLeft => {
                                 if ms.cheat_edit_focus == 0 {
                                     ms.cheat_edit_desc_caret = ms.cheat_edit_desc_caret.saturating_sub(1);
                                 } else {
                                     ms.cheat_edit_codes_caret = ms.cheat_edit_codes_caret.saturating_sub(1);
                                 }
                             }
-                            winit::event::VirtualKeyCode::Right => {
+                            winit::keyboard::KeyCode::ArrowRight => {
                                 if ms.cheat_edit_focus == 0 {
                                     ms.cheat_edit_desc_caret = (ms.cheat_edit_desc_caret + 1).min(ms.cheat_edit_desc.len());
                                 } else {
                                     ms.cheat_edit_codes_caret = (ms.cheat_edit_codes_caret + 1).min(ms.cheat_edit_codes.len());
                                 }
                             }
-                            winit::event::VirtualKeyCode::Tab => {
+                            winit::keyboard::KeyCode::Tab => {
                                 ms.cheat_edit_focus = (ms.cheat_edit_focus + 1) % 2;
                             }
-                            winit::event::VirtualKeyCode::Return => {
+                            winit::keyboard::KeyCode::Enter => {
                                 let code = ms.cheat_edit_codes.trim().to_string();
                                 if !code.is_empty() {
                                     let cheat_type = match ms.cheat_edit_type {
@@ -5955,10 +6007,10 @@ fn main() {
                                     ms.show_cheat_edit_dialog = false;
                                 }
                             }
-                            winit::event::VirtualKeyCode::Escape => {
+                            winit::keyboard::KeyCode::Escape => {
                                 ms.show_cheat_edit_dialog = false;
                             }
-                            winit::event::VirtualKeyCode::V if ctrl => {
+                            winit::keyboard::KeyCode::KeyV if ctrl => {
                                 if let Ok(mut cb) = arboard::Clipboard::new() {
                                     if let Ok(text) = cb.get_text() {
                                         if ms.cheat_edit_focus == 0 {
@@ -5978,7 +6030,7 @@ fn main() {
                         }
                     } else if ms.show_cheat_db_dialog {
                         match keycode {
-                            winit::event::VirtualKeyCode::Back => {
+                            winit::keyboard::KeyCode::Backspace => {
                                 if ms.cheat_db_search_caret > 0 && ms.cheat_db_search_caret <= ms.cheat_db_search.len() {
                                     ms.cheat_db_search_caret -= 1;
                                     let c = ms.cheat_db_search_caret;
@@ -5989,7 +6041,7 @@ fn main() {
                                     ms.cheat_db_selected_cheat_idx = None;
                                 }
                             }
-                            winit::event::VirtualKeyCode::Delete => {
+                            winit::keyboard::KeyCode::Delete => {
                                 if ms.cheat_db_search_caret < ms.cheat_db_search.len() {
                                     let c = ms.cheat_db_search_caret;
                                     ms.cheat_db_search.remove(c);
@@ -5999,16 +6051,16 @@ fn main() {
                                     ms.cheat_db_selected_cheat_idx = None;
                                 }
                             }
-                            winit::event::VirtualKeyCode::Left => {
+                            winit::keyboard::KeyCode::ArrowLeft => {
                                 ms.cheat_db_search_caret = ms.cheat_db_search_caret.saturating_sub(1);
                             }
-                            winit::event::VirtualKeyCode::Right => {
+                            winit::keyboard::KeyCode::ArrowRight => {
                                 ms.cheat_db_search_caret = (ms.cheat_db_search_caret + 1).min(ms.cheat_db_search.len());
                             }
-                            winit::event::VirtualKeyCode::Escape => {
+                            winit::keyboard::KeyCode::Escape => {
                                 ms.show_cheat_db_dialog = false;
                             }
-                            winit::event::VirtualKeyCode::V if ctrl => {
+                            winit::keyboard::KeyCode::KeyV if ctrl => {
                                 if let Ok(mut cb) = arboard::Clipboard::new() {
                                     if let Ok(text) = cb.get_text() {
                                         let caret = ms.cheat_db_search_caret.min(ms.cheat_db_search.len());
@@ -6025,10 +6077,10 @@ fn main() {
                         }
                     } else if ms.show_cheats_window {
                         match keycode {
-                            winit::event::VirtualKeyCode::Escape => {
+                            winit::keyboard::KeyCode::Escape => {
                                 ms.show_cheats_window = false;
                             }
-                            winit::event::VirtualKeyCode::Delete => {
+                            winit::keyboard::KeyCode::Delete => {
                                 if let Some(idx) = ms.cheats_selected_index {
                                     let mut emu = emu_clone.lock().unwrap();
                                     emu.cheats.remove_cheat(idx);
@@ -6037,20 +6089,20 @@ fn main() {
                                     }
                                 }
                             }
-                            winit::event::VirtualKeyCode::Space => {
+                            winit::keyboard::KeyCode::Space => {
                                 if let Some(idx) = ms.cheats_selected_index {
                                     let mut emu = emu_clone.lock().unwrap();
                                     emu.cheats.toggle_cheat(idx);
                                 }
                             }
-                            winit::event::VirtualKeyCode::Up => {
+                            winit::keyboard::KeyCode::ArrowUp => {
                                 if let Some(idx) = ms.cheats_selected_index {
                                     ms.cheats_selected_index = Some(idx.saturating_sub(1));
                                 } else {
                                     ms.cheats_selected_index = Some(0);
                                 }
                             }
-                            winit::event::VirtualKeyCode::Down => {
+                            winit::keyboard::KeyCode::ArrowDown => {
                                 let total = emu_clone.lock().unwrap().cheats.cheats.len();
                                 if total > 0 {
                                     if let Some(idx) = ms.cheats_selected_index {
@@ -6091,19 +6143,19 @@ fn main() {
                         if pressed {
                             let is_modifier = matches!(
                                 keycode,
-                                winit::event::VirtualKeyCode::LControl
-                                    | winit::event::VirtualKeyCode::RControl
-                                    | winit::event::VirtualKeyCode::LShift
-                                    | winit::event::VirtualKeyCode::RShift
-                                    | winit::event::VirtualKeyCode::LAlt
-                                    | winit::event::VirtualKeyCode::RAlt
+                                winit::keyboard::KeyCode::ControlLeft
+                                    | winit::keyboard::KeyCode::ControlRight
+                                    | winit::keyboard::KeyCode::ShiftLeft
+                                    | winit::keyboard::KeyCode::ShiftRight
+                                    | winit::keyboard::KeyCode::AltLeft
+                                    | winit::keyboard::KeyCode::AltRight
                             );
                             if !is_modifier {
                                 drop(ms);
                                 let ctrl = modifiers_ctrl_clone.load(Ordering::Relaxed);
                                 let shift = modifiers_shift_clone.load(Ordering::Relaxed);
                                 let alt = modifiers_alt_clone.load(Ordering::Relaxed);
-                                if keycode == winit::event::VirtualKeyCode::Escape && !ctrl && !shift && !alt {
+                                if keycode == winit::keyboard::KeyCode::Escape && !ctrl && !shift && !alt {
                                     menu_state_clone.borrow_mut().rebind_hotkey = None;
                                 } else {
                                     let kn = format_key_name(keycode);
@@ -6300,19 +6352,19 @@ fn main() {
                     let alt = modifiers_alt_clone.load(Ordering::Relaxed);
                     if !ctrl && !alt {
                         match keycode {
-                            winit::event::VirtualKeyCode::Left => {
+                            winit::keyboard::KeyCode::ArrowLeft => {
                                 let _ = cmd_tx.send(EmuCommand::NsfAction(crate::nsf_player::NsfPlayerAction::PrevTrack));
                             }
-                            winit::event::VirtualKeyCode::Right => {
+                            winit::keyboard::KeyCode::ArrowRight => {
                                 let _ = cmd_tx.send(EmuCommand::NsfAction(crate::nsf_player::NsfPlayerAction::NextTrack));
                             }
-                            winit::event::VirtualKeyCode::Space => {
+                            winit::keyboard::KeyCode::Space => {
                                 let _ = cmd_tx.send(EmuCommand::NsfAction(crate::nsf_player::NsfPlayerAction::TogglePause));
                             }
-                            winit::event::VirtualKeyCode::R => {
+                            winit::keyboard::KeyCode::KeyR => {
                                 let _ = cmd_tx.send(EmuCommand::NsfAction(crate::nsf_player::NsfPlayerAction::ToggleRepeat));
                             }
-                            winit::event::VirtualKeyCode::S => {
+                            winit::keyboard::KeyCode::KeyS => {
                                 let _ = cmd_tx.send(EmuCommand::NsfAction(crate::nsf_player::NsfPlayerAction::ToggleShuffle));
                             }
                             _ => {}
@@ -6882,7 +6934,7 @@ fn main() {
                 };
 
                 if is_settings_modal_open {
-                    if pressed && keycode == winit::event::VirtualKeyCode::Escape {
+                    if pressed && keycode == winit::keyboard::KeyCode::Escape {
                         let mut ms = menu_state_clone.borrow_mut();
                         if ms.show_hotkeys_settings {
                             ms.show_hotkeys_settings = false;
@@ -6909,7 +6961,7 @@ fn main() {
                         let save_shares_state = hotkey_base_equals(&bindings[3], &bindings[5]);
                         let load_shares_state = hotkey_base_equals(&bindings[4], &bindings[6]);
 
-                        if keycode == winit::event::VirtualKeyCode::Escape && !ctrl && !shift && !alt {
+                        if keycode == winit::keyboard::KeyCode::Escape && !ctrl && !shift && !alt {
                             open_chord_time = None;
                             save_chord_time = None;
                             load_chord_time = None;
@@ -7215,7 +7267,7 @@ fn main() {
                                         let _ = cmd_tx.send(EmuCommand::SavePrgRam);
                                     }
                                     ra::shutdown();
-                                    *control_flow = ControlFlow::Exit;
+                                    event_loop.exit();
                                 }
                             } else if hotkey_matches_base(&bindings[8], ctrl, shift, alt, keycode) {
                                 open_chord_time = None; save_chord_time = None; load_chord_time = None; coin_chord_time = None;
@@ -7243,7 +7295,7 @@ fn main() {
                                 if *rom_loaded_clone.borrow() {
                                     let _ = cmd_tx.send(EmuCommand::ServiceButton);
                                 }
-                            } else if keycode == winit::event::VirtualKeyCode::Tab && !ctrl && !shift && !alt && cart_is_vs_dual_clone.load(Ordering::Relaxed) {
+                            } else if keycode == winit::keyboard::KeyCode::Tab && !ctrl && !shift && !alt && cart_is_vs_dual_clone.load(Ordering::Relaxed) {
                                 open_chord_time = None; save_chord_time = None; load_chord_time = None; coin_chord_time = None;
                                 if *rom_loaded_clone.borrow() {
                                     let _ = cmd_tx.send(EmuCommand::ToggleVsDualScreen);
@@ -7543,11 +7595,9 @@ let mut e = emu_clone.lock().unwrap();
                 }
                 }
                 }
+                }
             }
-            WinitEvent::WindowEvent {
-                event: WindowEvent::CursorMoved { position, .. },
-                ..
-            } => {
+            AppEvent::Window(WindowEvent::CursorMoved { position, .. }) => {
                 let (mx, my) = (position.x as usize, position.y as usize);
                 let mut ms = menu_state_clone.borrow_mut();
                 ms.mouse_pos = (mx, my);
@@ -8480,10 +8530,7 @@ if ms.show_hotkeys_settings {
                 *last_mouse_x_clone.borrow_mut() = position.x;
                 *last_mouse_y_clone.borrow_mut() = position.y;
             }
-WinitEvent::WindowEvent {
-                event: WindowEvent::CursorLeft { .. },
-                ..
-            } => {
+            AppEvent::Window(WindowEvent::CursorLeft { .. }) => {
                 let mut ms = menu_state_clone.borrow_mut();
                 ms.hovered_menu = None;
                 ms.hovered_file_item = None;
@@ -8500,10 +8547,7 @@ WinitEvent::WindowEvent {
                 ms.hovered_ctrl_button = None;
                 ms.dragging_audio_slider = None;
             }
-            WinitEvent::WindowEvent {
-                event: WindowEvent::MouseWheel { delta, .. },
-                ..
-            } => {
+            AppEvent::Window(WindowEvent::MouseWheel { delta, .. }) => {
                 if menu_state_clone.borrow().open_dropdown.is_some() {
                     let amount = match delta {
                         winit::event::MouseScrollDelta::LineDelta(_, y) => (y * 3.0) as i32,
@@ -8614,10 +8658,7 @@ WinitEvent::WindowEvent {
                     *wheel += amount;
                 }
             }
-            WinitEvent::WindowEvent {
-                event: WindowEvent::MouseInput { state, button, .. },
-                ..
-            } => {
+            AppEvent::Window(WindowEvent::MouseInput { state, button, .. }) => {
                 let pressed = state == winit::event::ElementState::Pressed;
                 let btn_str = mouse_button_str(&button);
                 if pressed {
@@ -9513,7 +9554,7 @@ WinitEvent::WindowEvent {
                                 emu.save_battle_box();
                             }
                             ra::shutdown();
-                            *control_flow = ControlFlow::Exit;
+                            event_loop.exit();
                         } else if point_in_rect(mx, my, no_x, btn_y, btn_w, btn_h) {
                             drop(ms);
                             menu_state_clone.borrow_mut().show_confirm_exit_dialog = false;
@@ -12223,7 +12264,7 @@ let state_path = config::state_file_path(rom_path, slot + 1);
                                                         let _ = cmd_tx.send(EmuCommand::SavePrgRam);
                                                     }
                                                     ra::shutdown();
-                                                    *control_flow = ControlFlow::Exit;
+                                                    event_loop.exit();
                                                 }
                                             }
                                             FileMenuItem::Recent => {
@@ -13006,24 +13047,21 @@ let state_path = config::state_file_path(rom_path, slot + 1);
                                                 let mut state = update_state.lock().unwrap();
                                                 *state = UpdateCheckState::Checking;
                                             }
-                                            let tls = match ureq::native_tls::TlsConnector::new() {
-                                                Ok(c) => c,
-                                                Err(e) => {
-                                                    let mut state = update_state.lock().unwrap();
-                                                    *state = UpdateCheckState::Error(format!("TLS init failed: {}", e));
-                                                    return;
-                                                }
-                                            };
-                                            let agent = ureq::AgentBuilder::new()
-                                                .tls_connector(std::sync::Arc::new(tls))
+                                            let config = ureq::Agent::config_builder()
+                                                .tls_config(
+                                                    ureq::tls::TlsConfig::builder()
+                                                        .provider(ureq::tls::TlsProvider::NativeTls)
+                                                        .build(),
+                                                )
                                                 .build();
+                                            let agent = ureq::Agent::new_with_config(config);
                                             match agent
                                                 .get("https://api.github.com/repos/ammaroussema/accunes/releases/latest")
-                                                .set("User-Agent", "AccuNES")
+                                                .header("User-Agent", "AccuNES")
                                                 .call()
                                             {
-                                                Ok(response) => {
-                                                    match response.into_json::<serde_json::Value>() {
+                                                Ok(mut response) => {
+                                                    match response.body_mut().read_json::<serde_json::Value>() {
                                                         Ok(json) => {
                                                             let tag = json["tag_name"].as_str().unwrap_or("unknown").to_string();
                                                             let raw_date = json["published_at"].as_str().unwrap_or("").to_string();
@@ -13260,7 +13298,7 @@ let region_anchor_y = options_positions.get(6).map(|p| p.1).unwrap_or(dropdown_y
                 }
             }
 
-            WinitEvent::MainEventsCleared => {
+            AppEvent::AboutToWait => {
                 let ctrl_held = modifiers_ctrl_clone.load(Ordering::Relaxed);
                 let bindings = hotkey_bindings_clone.borrow().clone();
                 let open_shares_recent = hotkey_base_equals(&bindings[0], &bindings[2]);
@@ -13868,7 +13906,7 @@ let region_anchor_y = options_positions.get(6).map(|p| p.1).unwrap_or(dropdown_y
                 }
             }
 
-            WinitEvent::RedrawRequested(_) => {
+            AppEvent::Window(WindowEvent::RedrawRequested) => {
 
                 let fps_elapsed = fps_update_time_clone.borrow().elapsed();
                 if fps_elapsed.as_secs() >= 1 {
@@ -13889,9 +13927,9 @@ let region_anchor_y = options_positions.get(6).map(|p| p.1).unwrap_or(dropdown_y
                         } else if lower.ends_with(".fds") || lower.ends_with(".qd") || lower.ends_with(".studybox") || lower.ends_with(".study") {
                             filename.truncate(filename.len() - 4);
                         }
-                        format!("AccuNES 1.8.1: {}", filename)
+                        format!("AccuNES 1.8.2: {}", filename)
                     } else {
-                        "AccuNES 1.8.1".to_string()
+                        "AccuNES 1.8.2".to_string()
                     };
                     let title = if *fps_mode_clone.borrow() == config::FpsMode::Window {
                         format!("{} - {} FPS", base_title, fps)
@@ -14001,16 +14039,18 @@ let region_anchor_y = options_positions.get(6).map(|p| p.1).unwrap_or(dropdown_y
                         let available_height = height - menu_height;
                         let target_w = ((available_height as f32) * nes_aspect).round() as u32;
                         if target_w != width as u32 {
-                            window.set_inner_size(winit::dpi::PhysicalSize::new(target_w, height as u32));
+                            let _ = window.request_inner_size(winit::dpi::PhysicalSize::new(target_w, height as u32));
                         }
                     }
                 }
 
                 if *rom_loaded_clone.borrow() && height > menu_height && width > 0 {
-                    let screen_data = {
+                    {
                         let guard = screen_buffer_clone.lock().unwrap();
-                        guard.to_vec()
-                    };
+                        screen_scratch.resize(guard.len(), 0);
+                        screen_scratch.copy_from_slice(&guard);
+                    }
+                    let screen_data = &screen_scratch[..];
                     let available_height = height - menu_height;
                     let screen_aspect = width as f32 / available_height as f32;
 
@@ -14031,10 +14071,17 @@ let region_anchor_y = options_positions.get(6).map(|p| p.1).unwrap_or(dropdown_y
                     menu_state_clone.borrow_mut().screen_dest_h = dest_h;
 
                     let video_filter = *video_filter_clone.borrow();
+                    needs_ppu_out_ui.store(
+                        matches!(
+                            video_filter,
+                            config::VideoFilter::NtscBlargg | config::VideoFilter::NtscBisqwit | config::VideoFilter::Pal3x
+                        ),
+                        Ordering::Relaxed,
+                    );
                     let prescale_n = video_filter.scale_factor().map(|n| n as usize).unwrap_or(1);
-                    let (src_w, src_h, src) = match video_filter {
+                    let (src_w, src_h, src): (usize, usize, std::borrow::Cow<'_, [u32]>) = match video_filter {
                         config::VideoFilter::None | config::VideoFilter::Scanlines | config::VideoFilter::LcdGrid => {
-                            (nes_width, nes_height, screen_data)
+                            (nes_width, nes_height, std::borrow::Cow::Borrowed(screen_data))
                         }
                         config::VideoFilter::Prescale2x | config::VideoFilter::Prescale3x
                         | config::VideoFilter::Prescale4x | config::VideoFilter::Prescale6x
@@ -14056,100 +14103,103 @@ let region_anchor_y = options_positions.get(6).map(|p| p.1).unwrap_or(dropdown_y
                                     }
                                 }
                             }
-                            (pw, ph, pre)
+                            (pw, ph, std::borrow::Cow::Owned(pre))
                         }
                         config::VideoFilter::Scale2x => {
-                            let o = filters_scale::scale2x(&screen_data, nes_width, nes_height);
-                            (nes_width * 2, nes_height * 2, o)
+                            let o = filters_scale::scale2x(screen_data, nes_width, nes_height);
+                            (nes_width * 2, nes_height * 2, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::Scale3x => {
-                            let o = filters_scale::scale3x(&screen_data, nes_width, nes_height);
-                            (nes_width * 3, nes_height * 3, o)
+                            let o = filters_scale::scale3x(screen_data, nes_width, nes_height);
+                            (nes_width * 3, nes_height * 3, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::TwoXSaI => {
-                            let o = filters_sai::twoxsai(&screen_data, nes_width, nes_height);
-                            (nes_width * 2, nes_height * 2, o)
+                            let o = filters_sai::twoxsai(screen_data, nes_width, nes_height);
+                            (nes_width * 2, nes_height * 2, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::SuperTwoXSaI => {
-                            let o = filters_sai::supertwoxsai(&screen_data, nes_width, nes_height);
-                            (nes_width * 2, nes_height * 2, o)
+                            let o = filters_sai::supertwoxsai(screen_data, nes_width, nes_height);
+                            (nes_width * 2, nes_height * 2, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::SuperEagle => {
-                            let o = filters_sai::supereagle(&screen_data, nes_width, nes_height);
-                            (nes_width * 2, nes_height * 2, o)
+                            let o = filters_sai::supereagle(screen_data, nes_width, nes_height);
+                            (nes_width * 2, nes_height * 2, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::Hq2x => {
-                            let o = filters_hqx::hq2x(&screen_data, nes_width, nes_height);
-                            (nes_width * 2, nes_height * 2, o)
+                            let o = filters_hqx::hq2x(screen_data, nes_width, nes_height);
+                            (nes_width * 2, nes_height * 2, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::Hq3x => {
-                            let o = filters_hqx::hq3x(&screen_data, nes_width, nes_height);
-                            (nes_width * 3, nes_height * 3, o)
+                            let o = filters_hqx::hq3x(screen_data, nes_width, nes_height);
+                            (nes_width * 3, nes_height * 3, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::Hq4x => {
-                            let o = filters_hqx::hq4x(&screen_data, nes_width, nes_height);
-                            (nes_width * 4, nes_height * 4, o)
+                            let o = filters_hqx::hq4x(screen_data, nes_width, nes_height);
+                            (nes_width * 4, nes_height * 4, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::Xbrz2x => {
-                            let o = filters_xbrz::xbrz(2, &screen_data, nes_width, nes_height);
-                            (nes_width * 2, nes_height * 2, o)
+                            let o = filters_xbrz::xbrz(2, screen_data, nes_width, nes_height);
+                            (nes_width * 2, nes_height * 2, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::Xbrz3x => {
-                            let o = filters_xbrz::xbrz(3, &screen_data, nes_width, nes_height);
-                            (nes_width * 3, nes_height * 3, o)
+                            let o = filters_xbrz::xbrz(3, screen_data, nes_width, nes_height);
+                            (nes_width * 3, nes_height * 3, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::Xbrz4x => {
-                            let o = filters_xbrz::xbrz(4, &screen_data, nes_width, nes_height);
-                            (nes_width * 4, nes_height * 4, o)
+                            let o = filters_xbrz::xbrz(4, screen_data, nes_width, nes_height);
+                            (nes_width * 4, nes_height * 4, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::Xbrz5x => {
-                            let o = filters_xbrz::xbrz(5, &screen_data, nes_width, nes_height);
-                            (nes_width * 5, nes_height * 5, o)
+                            let o = filters_xbrz::xbrz(5, screen_data, nes_width, nes_height);
+                            (nes_width * 5, nes_height * 5, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::Xbrz6x => {
-                            let o = filters_xbrz::xbrz(6, &screen_data, nes_width, nes_height);
-                            (nes_width * 6, nes_height * 6, o)
+                            let o = filters_xbrz::xbrz(6, screen_data, nes_width, nes_height);
+                            (nes_width * 6, nes_height * 6, std::borrow::Cow::Owned(o))
                         }
                         config::VideoFilter::NtscBlargg => {
                             if is_dual_screen_frame {
-                                (nes_width, nes_height, screen_data)
+                                (nes_width, nes_height, std::borrow::Cow::Borrowed(screen_data))
                             } else {
                                 let phase = video_phase_render.load(Ordering::Relaxed);
-                                let ppu_data = {
+                                {
                                     let guard = ppu_out_video.lock().unwrap();
-                                    guard.to_vec()
-                                };
+                                    ppu_scratch.resize(guard.len(), 0);
+                                    ppu_scratch.copy_from_slice(&guard);
+                                }
                                 let f = NTSC_BLARGG
                                     .get_or_init(|| filters_ntsc_blargg::NtscBlargg::new(&ppu::NES_PALETTE));
-                                let o = f.filter_frame(&ppu_data, phase);
-                                (602, 480, o)
+                                let o = f.filter_frame(&ppu_scratch, phase);
+                                (602, 480, std::borrow::Cow::Owned(o))
                             }
                         }
                         config::VideoFilter::NtscBisqwit => {
                             if is_dual_screen_frame {
-                                (nes_width, nes_height, screen_data)
+                                (nes_width, nes_height, std::borrow::Cow::Borrowed(screen_data))
                             } else {
                                 let phase = video_phase_render.load(Ordering::Relaxed);
-                                let ppu_data = {
+                                {
                                     let guard = ppu_out_video.lock().unwrap();
-                                    guard.to_vec()
-                                };
+                                    ppu_scratch.resize(guard.len(), 0);
+                                    ppu_scratch.copy_from_slice(&guard);
+                                }
                                 let f = NTSC_BISQWIT.get_or_init(filters_ntsc_bisqwit::NtscBisqwit::new);
-                                let o = f.filter_frame(&ppu_data, phase);
-                                (512, 480, o)
+                                let o = f.filter_frame(&ppu_scratch, phase);
+                                (512, 480, std::borrow::Cow::Owned(o))
                             }
                         }
                         config::VideoFilter::Pal3x => {
                             if is_dual_screen_frame {
-                                (nes_width, nes_height, screen_data)
+                                (nes_width, nes_height, std::borrow::Cow::Borrowed(screen_data))
                             } else {
-                                let ppu_data = {
+                                {
                                     let guard = ppu_out_video.lock().unwrap();
-                                    guard.to_vec()
-                                };
+                                    ppu_scratch.resize(guard.len(), 0);
+                                    ppu_scratch.copy_from_slice(&guard);
+                                }
                                 let f = PAL_FILTER.get_or_init(|| filters_pal::PalFilter::new(&ppu::NES_PALETTE));
-                                let o = f.filter_frame(&ppu_data);
-                                (768, 240, o)
+                                let o = f.filter_frame(&ppu_scratch);
+                                (768, 240, std::borrow::Cow::Owned(o))
                             }
                         }
                     };
@@ -14175,7 +14225,7 @@ let region_anchor_y = options_positions.get(6).map(|p| p.1).unwrap_or(dropdown_y
                             let row_start = y * src_w + crop;
                             cropped.extend_from_slice(&src[row_start..row_start + usable_w]);
                         }
-                        (usable_w, usable_h, cropped)
+                        (usable_w, usable_h, std::borrow::Cow::Owned(cropped))
                     } else {
                         (src_w, src_h, src)
                     };
@@ -14886,7 +14936,7 @@ let submenu_item_h = (16.0 * scale).round() as usize;
                         "AccuNES",
                         "Accurate NES/Famicom Emulator",
                         "Created by: Oussema Ammar",
-                        "Version: 1.8.1",
+                        "Version: 1.8.2",
                     ];
                     let line_spacing = (20.0 * scale).round() as usize;
                     let icon_offset = if ms.about_icon_data.is_some() { (50.0 * scale).round() as usize } else { 0 };
@@ -17835,7 +17885,12 @@ draw_text(&mut buffer, input_display_cb_x + cb_w + input_display_text_gap, input
                     window.set_cursor_visible(ui_visible || !emu_active || oeka_active);
                 }
 
-                gpu_ref.update_ui_frame(width as u32, height as u32, &ui_buffer);
+                if prev_ui_size != (width, height) || ui_buffer != prev_ui_buffer {
+                    gpu_ref.update_ui_frame(width as u32, height as u32, &ui_buffer);
+                    prev_ui_size = (width, height);
+                    prev_ui_buffer.resize(ui_buffer.len(), 0);
+                    prev_ui_buffer.copy_from_slice(&ui_buffer);
+                }
                 let dest_rect = if *rom_loaded_clone.borrow() && height > menu_height && width > 0 {
                     let ms = menu_state_clone.borrow();
                     Some((ms.screen_dest_x as u32, ms.screen_dest_y as u32, ms.screen_dest_w as u32, ms.screen_dest_h as u32))
@@ -17848,6 +17903,8 @@ draw_text(&mut buffer, input_display_cb_x + cb_w + input_display_text_gap, input
             }
             _ => {}
         }
-    });
+        },
+    };
+    event_loop.run_app(&mut app).expect("Event loop error");
 }
 

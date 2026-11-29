@@ -1418,21 +1418,21 @@ pub(crate) fn handle_ram_search_scroll(ms: &mut MenuState, amount: i32) {
     ms.ram_search_scroll = cur.max(0).min(count as i32).max(0) as usize;
 }
 
-pub(crate) fn handle_ram_search_key(ms: &mut MenuState, emu: &mut Emulator, keycode: winit::event::VirtualKeyCode) {
+pub(crate) fn handle_ram_search_key(ms: &mut MenuState, emu: &mut Emulator, keycode: winit::keyboard::KeyCode) {
     match keycode {
-        winit::event::VirtualKeyCode::Escape => {
+        winit::keyboard::KeyCode::Escape => {
             ms.show_ram_search_window = false;
             deactivate();
         }
-        winit::event::VirtualKeyCode::Return => {
+        winit::keyboard::KeyCode::Enter => {
             let mut st = RAM_STATE.lock().unwrap();
             let mut read = |a: u16| emu.debug_peek_mem(a);
             do_search(&mut st, &mut read);
         }
-        winit::event::VirtualKeyCode::Tab => {
+        winit::keyboard::KeyCode::Tab => {
             ms.ram_search_focus = (ms.ram_search_focus + 1) % 6;
         }
-        winit::event::VirtualKeyCode::Up | winit::event::VirtualKeyCode::Down => {
+        winit::keyboard::KeyCode::ArrowUp | winit::keyboard::KeyCode::ArrowDown => {
             let count = {
                 let st = RAM_STATE.lock().unwrap();
                 if st.needs_init || !st.item_indices_valid {
@@ -1451,7 +1451,7 @@ pub(crate) fn handle_ram_search_key(ms: &mut MenuState, emu: &mut Emulator, keyc
                     0
                 }
             };
-            let new_sel = if keycode == winit::event::VirtualKeyCode::Up {
+            let new_sel = if keycode == winit::keyboard::KeyCode::ArrowUp {
                 sel.saturating_sub(1)
             } else {
                 (sel + 1).min(count - 1)
@@ -1464,13 +1464,13 @@ pub(crate) fn handle_ram_search_key(ms: &mut MenuState, emu: &mut Emulator, keyc
                 ms.ram_search_scroll = new_sel + 1 - rows;
             }
         }
-        winit::event::VirtualKeyCode::PageUp => {
+        winit::keyboard::KeyCode::PageUp => {
             handle_ram_search_scroll(ms, 10);
         }
-        winit::event::VirtualKeyCode::PageDown => {
+        winit::keyboard::KeyCode::PageDown => {
             handle_ram_search_scroll(ms, -10);
         }
-        winit::event::VirtualKeyCode::Back => {
+        winit::keyboard::KeyCode::Backspace => {
             let focus = ms.ram_search_focus;
             let caret = current_caret(ms, focus);
             {
@@ -1493,7 +1493,7 @@ pub(crate) fn handle_ram_search_key(ms: &mut MenuState, emu: &mut Emulator, keyc
                 ms.ram_search_modby_caret = ms.ram_search_modby_caret.saturating_sub(1);
             }
         }
-        winit::event::VirtualKeyCode::Delete => {
+        winit::keyboard::KeyCode::Delete => {
             let focus = ms.ram_search_focus;
             let caret = current_caret(ms, focus);
             let mut st = RAM_STATE.lock().unwrap();
@@ -1503,7 +1503,7 @@ pub(crate) fn handle_ram_search_key(ms: &mut MenuState, emu: &mut Emulator, keyc
             edit_input(&mut st, focus, EditKind::Delete, ' ', caret);
             st.rs_val_valid = false;
         }
-        winit::event::VirtualKeyCode::Left => {
+        winit::keyboard::KeyCode::ArrowLeft => {
             match ms.ram_search_focus {
                 FOCUS_VAL => ms.ram_search_val_caret = ms.ram_search_val_caret.saturating_sub(1),
                 FOCUS_ADDR => ms.ram_search_addr_caret = ms.ram_search_addr_caret.saturating_sub(1),
@@ -1513,7 +1513,7 @@ pub(crate) fn handle_ram_search_key(ms: &mut MenuState, emu: &mut Emulator, keyc
                 _ => {}
             }
         }
-        winit::event::VirtualKeyCode::Right => {
+        winit::keyboard::KeyCode::ArrowRight => {
             let focus = ms.ram_search_focus;
             let len = {
                 let st = RAM_STATE.lock().unwrap();

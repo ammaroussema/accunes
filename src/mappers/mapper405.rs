@@ -342,6 +342,10 @@ impl Mapper for Mapper405 {
         (self.hw.pcm as i16) as f32 * 128.0
     }
 
+    fn expansion_audio_type(&self) -> crate::mapper::ExpansionAudioType {
+        crate::mapper::ExpansionAudioType::Other
+    }
+
     fn save_mapper_registers(&self, _cart: &Cartridge) -> Vec<u8> {
         let mut v = Vec::new();
         v.extend_from_slice(&self.hw.prg);

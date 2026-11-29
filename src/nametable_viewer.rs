@@ -1,7 +1,7 @@
 // nametables viewer!!!
 use crate::emulator::Emulator;
 use crate::{draw_rect, draw_text, point_in_rect, UiColors, MenuState};
-use winit::event::VirtualKeyCode;
+use winit::keyboard::KeyCode;
 
 const ATTRIBUTE_VIEW_TILE: [u8; 16] = [
     0x0F, 0x0F, 0x0F, 0x0F, 0x0F, 0x0F, 0x0F, 0x0F,
@@ -606,36 +606,36 @@ pub(crate) fn handle_nametable_viewer_click(
     true
 }
 
-pub(crate) fn handle_nametable_viewer_key(ms: &mut MenuState, keycode: VirtualKeyCode) -> bool {
+pub(crate) fn handle_nametable_viewer_key(ms: &mut MenuState, keycode: KeyCode) -> bool {
     match keycode {
-        VirtualKeyCode::Escape => {
+        KeyCode::Escape => {
             ms.show_nametable_viewer_window = false;
             true
         }
-        VirtualKeyCode::S => {
+        KeyCode::KeyS => {
             ms.nt_viewer_show_scroll = !ms.nt_viewer_show_scroll;
             true
         }
-        VirtualKeyCode::G | VirtualKeyCode::T => {
+        KeyCode::KeyG | KeyCode::KeyT => {
             ms.nt_viewer_show_grid = !ms.nt_viewer_show_grid;
             true
         }
-        VirtualKeyCode::A => {
+        KeyCode::KeyA => {
             ms.nt_viewer_show_attr_grid = !ms.nt_viewer_show_attr_grid;
             true
         }
-        VirtualKeyCode::V => {
+        KeyCode::KeyV => {
             ms.nt_viewer_attr_view = !ms.nt_viewer_attr_view;
             true
         }
-        VirtualKeyCode::P => {
+        KeyCode::KeyP => {
             ms.nt_viewer_ignore_pal = !ms.nt_viewer_ignore_pal;
             true
         }
-        VirtualKeyCode::Space => {
+        KeyCode::Space => {
             true
         }
-        VirtualKeyCode::Up => {
+        KeyCode::ArrowUp => {
             let (mut nt, tx, mut ty) = ms.nt_viewer_selected_tile.unwrap_or((0, 0, 0));
             if ty == 0 {
                 if nt >= 2 {
@@ -650,7 +650,7 @@ pub(crate) fn handle_nametable_viewer_key(ms: &mut MenuState, keycode: VirtualKe
             ms.nt_viewer_selected_tile = Some((nt, tx, ty));
             true
         }
-        VirtualKeyCode::Down => {
+        KeyCode::ArrowDown => {
             let (mut nt, tx, mut ty) = ms.nt_viewer_selected_tile.unwrap_or((0, 0, 0));
             if ty >= 29 {
                 if nt >= 2 {
@@ -665,7 +665,7 @@ pub(crate) fn handle_nametable_viewer_key(ms: &mut MenuState, keycode: VirtualKe
             ms.nt_viewer_selected_tile = Some((nt, tx, ty));
             true
         }
-        VirtualKeyCode::Left => {
+        KeyCode::ArrowLeft => {
             let (mut nt, mut tx, ty) = ms.nt_viewer_selected_tile.unwrap_or((0, 0, 0));
             if tx == 0 {
                 if (nt % 2) == 1 {
@@ -680,7 +680,7 @@ pub(crate) fn handle_nametable_viewer_key(ms: &mut MenuState, keycode: VirtualKe
             ms.nt_viewer_selected_tile = Some((nt, tx, ty));
             true
         }
-        VirtualKeyCode::Right => {
+        KeyCode::ArrowRight => {
             let (mut nt, mut tx, ty) = ms.nt_viewer_selected_tile.unwrap_or((0, 0, 0));
             if tx >= 31 {
                 if (nt % 2) == 1 {

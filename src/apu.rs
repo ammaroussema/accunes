@@ -77,7 +77,7 @@ impl Emulator {
         }
     }
 
-    pub fn mix_apu(&self) -> f32 {
+    pub fn mix_apu(&mut self) -> f32 {
         const PULSE_DUTY_TABLE: [[u8; 8]; 4] = [
             [0, 0, 0, 0, 0, 0, 0, 1],
             [0, 0, 0, 0, 0, 0, 1, 1],
@@ -164,6 +164,29 @@ impl Emulator {
         // --- dmc ---
         let dmc_raw: u8 = self.apu_dmc_output;
 
+        if self.expansion_audio_type == crate::mapper::ExpansionAudioType::None
+            && self.square1_volume == 1.0
+            && self.square2_volume == 1.0
+            && self.triangle_volume == 1.0
+            && self.noise_volume == 1.0
+            && self.pcm_volume == 1.0
+        {
+            let key = (p1_raw as u32)
+                | ((p2_raw as u32) << 4)
+                | ((tri_raw as u32) << 8)
+                | ((noise_raw as u32) << 12)
+                | ((dmc_raw as u32) << 16);
+            if key == self.apu_last_mix_key {
+                return self.apu_last_mix_value;
+            }
+            let square_idx = (p1_raw + p2_raw) as usize;
+            let tnd_idx = ((tri_raw as usize) << 11) | ((noise_raw as usize) << 7) | (dmc_raw as usize);
+            let out = SQUARE_LUT[square_idx] + TND_LUT[tnd_idx];
+            self.apu_last_mix_key = key;
+            self.apu_last_mix_value = out;
+            return out;
+        }
+
         let (square_volume, tnd_volume) = if self.square1_volume == 1.0
             && self.square2_volume == 1.0
             && self.triangle_volume == 1.0
@@ -201,25 +224,23 @@ impl Emulator {
             (square_volume, tnd_volume)
         };
 
-        let (ext_type, ext_val) = if let Some(cart) = &self.cart {
-            (
-                cart.mapper_chip.expansion_audio_type(),
-                cart.mapper_chip.audio_sample(),
-            )
+        let ext_mix = if self.expansion_audio_type == crate::mapper::ExpansionAudioType::None {
+            0.0
+        } else if let Some(cart) = &self.cart {
+            let ext_val = cart.mapper_chip.audio_sample();
+            match self.expansion_audio_type {
+                crate::mapper::ExpansionAudioType::None => 0.0,
+                crate::mapper::ExpansionAudioType::Fds => ext_val * 20.0 * self.fds_volume,
+                crate::mapper::ExpansionAudioType::Mmc5 => ext_val * 43.0 * self.mmc5_volume,
+                crate::mapper::ExpansionAudioType::Vrc6 => ext_val * 5.0 * self.vrc6_volume,
+                crate::mapper::ExpansionAudioType::Vrc7 => ext_val * 1.0 * self.vrc7_volume,
+                crate::mapper::ExpansionAudioType::Namco163 => ext_val * 20.0 * self.n163_volume,
+                crate::mapper::ExpansionAudioType::Sunsoft5b => ext_val * 15.0 * self.sunsoft5b_volume,
+                crate::mapper::ExpansionAudioType::Nsf => ext_val * self.expansion_volume,
+                crate::mapper::ExpansionAudioType::Other => ext_val * 0.1 * 5000.0 * self.expansion_volume,
+            }
         } else {
-            (crate::mapper::ExpansionAudioType::None, 0.0)
-        };
-
-        let ext_mix = match ext_type {
-            crate::mapper::ExpansionAudioType::None => 0.0,
-            crate::mapper::ExpansionAudioType::Fds => ext_val * 20.0 * self.fds_volume,
-            crate::mapper::ExpansionAudioType::Mmc5 => ext_val * 43.0 * self.mmc5_volume,
-            crate::mapper::ExpansionAudioType::Vrc6 => ext_val * 5.0 * self.vrc6_volume,
-            crate::mapper::ExpansionAudioType::Vrc7 => ext_val * 1.0 * self.vrc7_volume,
-            crate::mapper::ExpansionAudioType::Namco163 => ext_val * 20.0 * self.n163_volume,
-            crate::mapper::ExpansionAudioType::Sunsoft5b => ext_val * 15.0 * self.sunsoft5b_volume,
-            crate::mapper::ExpansionAudioType::Nsf => ext_val * self.expansion_volume,
-            crate::mapper::ExpansionAudioType::Other => ext_val * 0.1 * 5000.0 * self.expansion_volume,
+            0.0
         };
 
         square_volume + tnd_volume + ext_mix
@@ -375,38 +396,8 @@ impl Emulator {
                 self.pulse2_timer = self.pulse2_timer.saturating_sub(1);
             }
 
-            // dmc timer (table is in cpu cycles, count is in apu half-cycles)
-            self.apu_channel_timer_dmc = self.apu_channel_timer_dmc.wrapping_sub(2);
-            if self.apu_channel_timer_dmc == 0 {
-                self.apu_channel_timer_dmc = self.apu_dmc_rate;
-                if !self.apu_silent {
-                    self.dpcm_up = (self.apu_dmc_shifter & 1) == 1;
-                    if self.dpcm_up {
-                        if self.apu_dmc_output <= 125 { self.apu_dmc_output += 2; }
-                    } else {
-                        if self.apu_dmc_output >= 2 { self.apu_dmc_output -= 2; }
-                    }
-                }
-                self.apu_dmc_shifter >>= 1;
-                self.apu_dmc_shifter_bits_remaining -= 1;
-                if self.apu_dmc_shifter_bits_remaining == 0 {
-                    self.apu_dmc_shifter_bits_remaining = 8;
-                    if self.apu_dmc_bytes_remaining > 0 || self.apu_set_implicit_abort_dmc_4015 {
-                        if !self.do_dmc_dma && self.cannot_run_dmc_dma_right_now != 2 {
-                            self.do_dmc_dma = true;
-                            self.dmc_dma_halt = true;
-                        }
-                        if self.apu_set_implicit_abort_dmc_4015 {
-                            self.apu_implicit_abort_dmc_4015 = true;
-                            self.apu_set_implicit_abort_dmc_4015 = false;
-                        }
-                        self.apu_dmc_shifter = self.apu_dmc_buffer;
-                        self.apu_silent = false;
-                    } else {
-                        self.apu_silent = true;
-                    }
-                }
-            }
+            // dmc timer (9-bit LFSR, stepped once per APU get cycle)
+            self.apu_dmc_step_lfsr();
             if self.cannot_run_dmc_dma_right_now > 0 {
                 self.cannot_run_dmc_dma_right_now = self.cannot_run_dmc_dma_right_now.wrapping_sub(2);
             }
@@ -782,7 +773,8 @@ impl Emulator {
     }
 
     pub fn flush_audio_frame(&mut self) {
-        let mut apu_out: Vec<f32> = Vec::with_capacity(1024);
+        let mut apu_out = std::mem::take(&mut self.apu_out_scratch);
+        apu_out.clear();
         if let Some(ref mut blip) = self.blip {
             if self.audio_frame_cycle > 0 {
                 blip.end_frame(self.audio_frame_cycle);
@@ -791,6 +783,7 @@ impl Emulator {
 
             let mut available = blip.samples_available();
             if available == 0 {
+                self.apu_out_scratch = apu_out;
                 return;
             }
 
@@ -814,7 +807,8 @@ impl Emulator {
             }
         }
 
-        let mut extra: Vec<f32> = Vec::with_capacity(apu_out.len());
+        let mut extra = std::mem::take(&mut self.apu_extra_scratch);
+        extra.clear();
         if let Some(cart) = self.cart.as_mut() {
             cart.mapper_chip
                 .extra_audio(&mut extra, apu_out.len(), self.audio_host_sample_rate as u32);
@@ -836,14 +830,66 @@ impl Emulator {
         };
 
         if self.audio_enabled {
-            let mut ring = if let Some(ref buffer) = self.audio_buffer {
-                buffer.lock().unwrap()
+            if let Some(ref buffer) = self.audio_buffer {
+                let mut ring = buffer.lock().unwrap();
+                for i in 0..apu_out.len() {
+                    let s = (apu_out[i] + extra.get(i).copied().unwrap_or(0.0)) * nsf_vol;
+                    ring.push(s.clamp(-1.0, 1.0));
+                }
+            }
+        }
+        self.apu_out_scratch = apu_out;
+        self.apu_extra_scratch = extra;
+    }
+
+    fn apu_dmc_step_lfsr(&mut self) {
+        let lfsr = self.apu_dmc_lfsr;
+        let b0 = (lfsr & 1) != 0;
+        let b4 = (lfsr & 16) != 0;
+        let zero = lfsr == 0;
+        let expired = lfsr == 1;
+        let shift_in = !((b0 && b4) || !(b0 || b4 || zero));
+
+        if expired {
+            self.apu_dmc_lfsr = if self.is_pal() {
+                crate::bus::APU_DMC_RATE_LFSR_LUT_PAL[self.apu_dmc_rate4 as usize]
             } else {
-                return;
+                crate::bus::APU_DMC_RATE_LFSR_LUT_NTSC[self.apu_dmc_rate4 as usize]
             };
-            for i in 0..apu_out.len() {
-                let s = (apu_out[i] + extra.get(i).copied().unwrap_or(0.0)) * nsf_vol;
-                ring.push(s.clamp(-1.0, 1.0));
+            self.apu_dmc_step_sample();
+        } else {
+            self.apu_dmc_lfsr = (lfsr >> 1) | if shift_in { 0x100 } else { 0 };
+        }
+    }
+
+    fn apu_dmc_step_sample(&mut self) {
+        if !self.apu_silent {
+            self.dpcm_up = (self.apu_dmc_shifter & 1) == 1;
+            if self.dpcm_up {
+                if self.apu_dmc_output <= 125 {
+                    self.apu_dmc_output += 2;
+                }
+            } else if self.apu_dmc_output >= 2 {
+                self.apu_dmc_output -= 2;
+            }
+        }
+        self.apu_dmc_shifter >>= 1;
+        self.apu_dmc_shifter_bits_remaining -= 1;
+        if self.apu_dmc_shifter_bits_remaining == 0 {
+            self.apu_dmc_shifter_bits_remaining = 8;
+            if self.apu_dmc_bytes_remaining > 0 || self.apu_set_implicit_abort_dmc_4015 {
+                if !self.do_dmc_dma && self.cannot_run_dmc_dma_right_now != 2 {
+                    self.do_dmc_dma = true;
+                    self.dmc_dma_halt = true;
+                }
+                if self.apu_set_implicit_abort_dmc_4015 {
+                    self.apu_implicit_abort_dmc_4015 = true;
+                    self.apu_set_implicit_abort_dmc_4015 = false;
+                }
+                self.apu_dmc_shifter = self.apu_dmc_buffer;
+                self.apu_silent = false;
+            } else {
+                self.apu_silent = true;
             }
         }
     }

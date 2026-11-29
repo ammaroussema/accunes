@@ -492,6 +492,10 @@ impl Mapper for Mapper142 {
         v / 32768.0
     }
 
+    fn expansion_audio_type(&self) -> crate::mapper::ExpansionAudioType {
+        crate::mapper::ExpansionAudioType::Other
+    }
+
     fn save_mapper_registers(&self, _cart: &Cartridge) -> Vec<u8> {
         let mut state = Vec::new();
         state.push(self.prg_bank_index);

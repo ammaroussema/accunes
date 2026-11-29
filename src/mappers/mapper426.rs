@@ -144,4 +144,5 @@ impl Mapper for Mapper426 {
     fn vt03_4bpp_bg(&self) -> bool { (self.core.reg2000[0x10] & 0x02) != 0 }
     fn vt03_4bpp_sp(&self) -> bool { (self.core.reg2000[0x10] & 0x04) != 0 }
     fn audio_sample(&self) -> f32 { self.core.audio_sample() }
+    fn expansion_audio_type(&self) -> crate::mapper::ExpansionAudioType { crate::mapper::ExpansionAudioType::Other }
 }

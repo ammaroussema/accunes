@@ -772,4 +772,8 @@ impl Mapper for Mapper296 {
         for ch in &self.vt32_channels { if ch.playing { sum += (ch.sample as i32 * ch.volume as i32) >>4; } }
         sum as f32 / 32767.0
     }
+
+    fn expansion_audio_type(&self) -> crate::mapper::ExpansionAudioType {
+        crate::mapper::ExpansionAudioType::Other
+    }
 }

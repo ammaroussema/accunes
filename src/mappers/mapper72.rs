@@ -298,6 +298,10 @@ impl Mapper for Mapper72 {
         self.current_audio_sample * 1.5
     }
 
+    fn expansion_audio_type(&self) -> crate::mapper::ExpansionAudioType {
+        crate::mapper::ExpansionAudioType::Other
+    }
+
     fn save_mapper_registers(&self, _cart: &Cartridge) -> Vec<u8> {
         let mut state = vec![self.preg, self.creg, self.variant as u8, self.prev, self.playing as u8];
         state.extend_from_slice(&(self.current_track as u64).to_le_bytes());

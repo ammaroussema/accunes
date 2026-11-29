@@ -639,25 +639,25 @@ pub(crate) fn handle_ppu_viewer_click(
     }
 }
 
-pub(crate) fn handle_ppu_viewer_key(ms: &mut MenuState, keycode: winit::event::VirtualKeyCode) {
+pub(crate) fn handle_ppu_viewer_key(ms: &mut MenuState, keycode: winit::keyboard::KeyCode) {
     match keycode {
-        winit::event::VirtualKeyCode::Escape => {
+        winit::keyboard::KeyCode::Escape => {
             ms.show_ppu_viewer_window = false;
         }
-        winit::event::VirtualKeyCode::G => {
+        winit::keyboard::KeyCode::KeyG => {
             ms.ppu_viewer_show_grid = !ms.ppu_viewer_show_grid;
         }
-        winit::event::VirtualKeyCode::S => {
+        winit::keyboard::KeyCode::KeyS => {
             ms.ppu_viewer_sprite16 = !ms.ppu_viewer_sprite16;
         }
-        winit::event::VirtualKeyCode::P => {
+        winit::keyboard::KeyCode::KeyP => {
             if ms.ppu_viewer_selected_table == 0 {
                 ms.ppu_viewer_pal_table0 = (ms.ppu_viewer_pal_table0 + 1) % 9;
             } else {
                 ms.ppu_viewer_pal_table1 = (ms.ppu_viewer_pal_table1 + 1) % 9;
             }
         }
-        winit::event::VirtualKeyCode::Space | winit::event::VirtualKeyCode::F5 => {
+        winit::keyboard::KeyCode::Space | winit::keyboard::KeyCode::F5 => {
             ms.ppu_viewer_auto_refresh = !ms.ppu_viewer_auto_refresh;
         }
         _ => {}

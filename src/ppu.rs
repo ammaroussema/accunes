@@ -415,6 +415,11 @@ impl Emulator {
             let addr = self.ppu_address_bus;
             let data = self.ppu_2007_write_data;
             self.store_ppu_data(addr, data);
+            if self.ppu_ale {
+                self.ppu_octal_latch = data;
+                self.ppu_address_bus = (self.ppu_address_bus & 0xFF00) | data as u16;
+                self.store_ppu_data(self.ppu_address_bus, data);
+            }
         }
     }
 
@@ -473,6 +478,30 @@ impl Emulator {
             return data;
         }
 
+        let address = (self.ppu_address_bus & 0x3F00) | self.ppu_octal_latch as u16;
+        if let Some(cart) = self.cart.as_ref() {
+            if address < 0x2000 {
+                if cart.chr_bank_offsets_valid {
+                    let slot = (address >> 10) as usize;
+                    let offset = cart.chr_bank_offsets[slot] + (address as usize & 0x03FF);
+                    let chr = if cart.using_chr_ram { &cart.chr_ram } else { &cart.chr_rom };
+                    let data = if let Some(&b) = chr.get(offset) {
+                        b
+                    } else {
+                        chr[offset % chr.len()]
+                    };
+                    self.ppu_address_bus = (self.ppu_address_bus & 0xFF00) | data as u16;
+                    return data;
+                }
+            } else if cart.nt_bank_offsets_valid {
+                let slot = ((address >> 10) & 3) as usize;
+                let offset = cart.nt_bank_offsets[slot] + (address as usize & 0x03FF);
+                let data = self.vram[offset];
+                self.ppu_address_bus = (self.ppu_address_bus & 0xFF00) | data as u16;
+                return data;
+            }
+        }
+
         let addr = (self.ppu_address_bus & 0x7F00) | self.ppu_octal_latch as u16;
 
         let (data, new_addr_bus) = if let Some(cart) = self.cart.as_mut() {
@@ -498,10 +527,9 @@ impl Emulator {
         data
     }
 
+    #[inline(always)]
     fn onebus_chr_routing_ppu(&self) -> bool {
-        self.cart
-            .as_ref()
-            .map_or(false, |c| c.mapper_chip.onebus_chr_routing_ppu())
+        self.onebus_chr_routing_cart
     }
 
     fn onebus_begin_bg_chr_fetch(&mut self) {

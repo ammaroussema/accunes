@@ -306,40 +306,34 @@ unsafe extern "C" fn server_call_callback(
 }
 
 fn perform_http(url: &str, post_data: Option<&str>) -> Result<Vec<u8>, String> {
-    let tls = match ureq::native_tls::TlsConnector::new() {
-        Ok(c) => c,
-        Err(e) => return Err(format!("TLS init failed: {}", e)),
-    };
-    let agent = ureq::AgentBuilder::new()
-        .tls_connector(std::sync::Arc::new(tls))
-        .timeout(std::time::Duration::from_secs(15))
+    let config = ureq::Agent::config_builder()
+        .tls_config(
+            ureq::tls::TlsConfig::builder()
+                .provider(ureq::tls::TlsProvider::NativeTls)
+                .build(),
+        )
+        .timeout_global(Some(std::time::Duration::from_secs(15)))
+        .http_status_as_error(false)
         .build();
+    let agent = ureq::Agent::new_with_config(config);
     let result = match post_data {
         Some(data) => agent
             .post(url)
-            .set("Content-Type", "application/x-www-form-urlencoded")
-            .set("User-Agent", "AccuNES/v1.8.1")
-            .send_string(data),
-        None => agent.get(url).set("User-Agent", "AccuNES/v1.8.1").call(),
+            .header("Content-Type", "application/x-www-form-urlencoded")
+            .header("User-Agent", "AccuNES/v1.8.2")
+            .send(data),
+        None => agent.get(url).header("User-Agent", "AccuNES/v1.8.2").call(),
     };
 
     match result {
-        Ok(resp) => {
-            let mut bytes = Vec::new();
+        Ok(mut resp) => {
             use std::io::Read;
-            resp.into_reader()
+            let mut bytes = Vec::new();
+            resp.body_mut()
+                .as_reader()
                 .take(4 * 1024 * 1024)
                 .read_to_end(&mut bytes)
                 .map_err(|e| e.to_string())?;
-            Ok(bytes)
-        }
-        Err(ureq::Error::Status(_code, resp)) => {
-            let mut bytes = Vec::new();
-            use std::io::Read;
-            let _ = resp
-                .into_reader()
-                .take(1024 * 1024)
-                .read_to_end(&mut bytes);
             Ok(bytes)
         }
         Err(e) => Err(e.to_string()),

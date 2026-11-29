@@ -270,6 +270,10 @@ impl Mapper for Mapper359 {
         self.fds.sample()
     }
 
+    fn expansion_audio_type(&self) -> crate::mapper::ExpansionAudioType {
+        crate::mapper::ExpansionAudioType::Other
+    }
+
     fn save_mapper_registers(&self, _cart: &Cartridge) -> Vec<u8> {
         let mut state = Vec::new();
         for &r in &self.prg { state.push(r); }

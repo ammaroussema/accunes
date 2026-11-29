@@ -86,6 +86,18 @@ impl Mapper for MapperAxROM {
         Some(offsets)
     }
 
+    fn chr_bank_offsets(&self, cart: &Cartridge) -> Option<[usize; 8]> {
+        crate::mapper::fixed_chr_bank_offsets(cart, 0)
+    }
+
+    fn nt_bank_offsets(&self, _cart: &Cartridge) -> Option<[usize; 4]> {
+        if self.single_screen_high {
+            Some([1024; 4])
+        } else {
+            Some([0; 4])
+        }
+    }
+
     fn mirror_nametable(&self, _cart: &Cartridge, address: u16) -> u16 {
         self.ciram_offset(address) as u16
     }

@@ -1277,12 +1277,12 @@ fn field_set(ms: &mut MenuState, focus: usize, v: String) {
     }
 }
 
-pub(crate) fn handle_header_editor_key(ms: &mut MenuState, keycode: winit::event::VirtualKeyCode) {
+pub(crate) fn handle_header_editor_key(ms: &mut MenuState, keycode: winit::keyboard::KeyCode) {
     match keycode {
-        winit::event::VirtualKeyCode::Escape => {
+        winit::keyboard::KeyCode::Escape => {
             ms.show_header_window = false;
         }
-        winit::event::VirtualKeyCode::Back => {
+        winit::keyboard::KeyCode::Backspace => {
             if ms.header_focus != 0 {
                 let v = field_value(ms, ms.header_focus);
                 if ms.header_caret > 0 && ms.header_caret <= v.len() {
@@ -1295,7 +1295,7 @@ pub(crate) fn handle_header_editor_key(ms: &mut MenuState, keycode: winit::event
                 }
             }
         }
-        winit::event::VirtualKeyCode::Delete => {
+        winit::keyboard::KeyCode::Delete => {
             if ms.header_focus != 0 {
                 let v = field_value(ms, ms.header_focus);
                 if ms.header_caret < v.len() {
@@ -1307,18 +1307,18 @@ pub(crate) fn handle_header_editor_key(ms: &mut MenuState, keycode: winit::event
                 }
             }
         }
-        winit::event::VirtualKeyCode::Left => {
+        winit::keyboard::KeyCode::ArrowLeft => {
             if ms.header_focus != 0 {
                 ms.header_caret = ms.header_caret.saturating_sub(1);
             }
         }
-        winit::event::VirtualKeyCode::Right => {
+        winit::keyboard::KeyCode::ArrowRight => {
             if ms.header_focus != 0 {
                 let v = field_value(ms, ms.header_focus);
                 ms.header_caret = (ms.header_caret + 1).min(v.len());
             }
         }
-        winit::event::VirtualKeyCode::Tab | winit::event::VirtualKeyCode::Down => {
+        winit::keyboard::KeyCode::Tab | winit::keyboard::KeyCode::ArrowDown => {
             let mut next = ms.header_focus;
             loop {
                 next = if next >= 9 { 0 } else { next + 1 };
@@ -1329,7 +1329,7 @@ pub(crate) fn handle_header_editor_key(ms: &mut MenuState, keycode: winit::event
             ms.header_focus = next;
             ms.header_caret = field_value(ms, next).len();
         }
-        winit::event::VirtualKeyCode::Up => {
+        winit::keyboard::KeyCode::ArrowUp => {
             let mut next = ms.header_focus;
             loop {
                 next = if next == 0 { 9 } else { next - 1 };

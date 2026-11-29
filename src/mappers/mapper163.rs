@@ -170,6 +170,10 @@ impl Mapper for Mapper163 {
         self.audio_out
     }
 
+    fn expansion_audio_type(&self) -> crate::mapper::ExpansionAudioType {
+        crate::mapper::ExpansionAudioType::Other
+    }
+
     fn save_mapper_registers(&self, _cart: &Cartridge) -> Vec<u8> {
         let mut state = Vec::new();
         state.extend_from_slice(&self.reg);

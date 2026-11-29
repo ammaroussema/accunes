@@ -428,6 +428,10 @@ impl Mapper for Mapper522 {
         self.fds.current_audio_sample
     }
 
+    fn expansion_audio_type(&self) -> crate::mapper::ExpansionAudioType {
+        crate::mapper::ExpansionAudioType::Other
+    }
+
     fn save_mapper_registers(&self, _cart: &Cartridge) -> Vec<u8> {
         let mut state = vec![self.reg_index];
         state.extend_from_slice(&self.regs);

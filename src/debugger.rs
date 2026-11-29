@@ -1054,30 +1054,30 @@ pub fn handle_debugger_key(
     ms: &mut MenuState,
     emu: &mut Emulator,
     paused: &AtomicBool,
-    keycode: winit::event::VirtualKeyCode,
+    keycode: winit::keyboard::KeyCode,
 ) {
     match keycode {
-        winit::event::VirtualKeyCode::Escape => {
+        winit::keyboard::KeyCode::Escape => {
             ms.show_debugger_window = false;
             paused.store(false, Ordering::Relaxed);
         }
-        winit::event::VirtualKeyCode::F5 => {
+        winit::keyboard::KeyCode::F5 => {
             let cur = paused.load(Ordering::Relaxed);
             paused.store(!cur, Ordering::Relaxed);
             if !cur {
                 ms.debugger_scroll_addr = emu.program_counter;
             }
         }
-        winit::event::VirtualKeyCode::F7 => {
+        winit::keyboard::KeyCode::F7 => {
             paused.store(true, Ordering::Relaxed);
             step_cpu_instruction(emu);
             ms.debugger_scroll_addr = emu.program_counter;
         }
-        winit::event::VirtualKeyCode::F8 => {
+        winit::keyboard::KeyCode::F8 => {
             step_over(emu, paused);
             ms.debugger_scroll_addr = emu.program_counter;
         }
-        winit::event::VirtualKeyCode::Back => {
+        winit::keyboard::KeyCode::Backspace => {
             if ms.debugger_input_focus == 1 {
                 if ms.debugger_bp_caret > 0 && ms.debugger_bp_caret <= ms.debugger_bp_input.len() {
                     ms.debugger_bp_caret -= 1;
@@ -1092,7 +1092,7 @@ pub fn handle_debugger_key(
                 }
             }
         }
-        winit::event::VirtualKeyCode::Return => {
+        winit::keyboard::KeyCode::Enter => {
             if ms.debugger_input_focus == 1 {
                 if let Some(target) = parse_hex(&ms.debugger_bp_input) {
                     if !emu.breakpoints.contains(&target) {
@@ -1107,7 +1107,7 @@ pub fn handle_debugger_key(
                 }
             }
         }
-        winit::event::VirtualKeyCode::Delete => {
+        winit::keyboard::KeyCode::Delete => {
             if ms.debugger_input_focus == 1 {
                 if ms.debugger_bp_caret < ms.debugger_bp_input.len() {
                     let idx = ms.debugger_bp_caret;

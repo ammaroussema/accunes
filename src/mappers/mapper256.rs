@@ -503,4 +503,8 @@ impl Mapper for Mapper256 {
     fn audio_sample(&self) -> f32 {
         self.core.audio_sample()
     }
+
+    fn expansion_audio_type(&self) -> crate::mapper::ExpansionAudioType {
+        crate::mapper::ExpansionAudioType::Other
+    }
 }

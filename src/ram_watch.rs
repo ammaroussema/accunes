@@ -608,17 +608,17 @@ pub(crate) fn handle_ram_watch_scroll(ms: &mut MenuState, amount: i32) {
     ms.ram_watch_scroll = cur.max(0).min(max as i32).max(0) as usize;
 }
 
-pub(crate) fn handle_ram_watch_key(ms: &mut MenuState, _emu: &mut Emulator, keycode: winit::event::VirtualKeyCode) {
+pub(crate) fn handle_ram_watch_key(ms: &mut MenuState, _emu: &mut Emulator, keycode: winit::keyboard::KeyCode) {
     let editing = RAM_WATCH_STATE.lock().unwrap().editor_active;
     match keycode {
-        winit::event::VirtualKeyCode::Escape => {
+        winit::keyboard::KeyCode::Escape => {
             if editing {
                 cancel_editor();
             } else {
                 ms.show_ram_watch_window = false;
             }
         }
-        winit::event::VirtualKeyCode::Return => {
+        winit::keyboard::KeyCode::Enter => {
             if editing {
                 commit_editor(ms);
             } else if let Some(idx) = ms.ram_watch_selected {
@@ -636,13 +636,13 @@ pub(crate) fn handle_ram_watch_key(ms: &mut MenuState, _emu: &mut Emulator, keyc
                 st.note.clear();
             }
         }
-        winit::event::VirtualKeyCode::Tab => {
+        winit::keyboard::KeyCode::Tab => {
             if editing {
                 let mut st = RAM_WATCH_STATE.lock().unwrap();
                 st.editor_focus = (st.editor_focus + 1) % 2;
             }
         }
-        winit::event::VirtualKeyCode::Delete => {
+        winit::keyboard::KeyCode::Delete => {
             if editing {
                 let mut st = RAM_WATCH_STATE.lock().unwrap();
                 if st.editor_focus == EDIT_FOCUS_ADDR {
@@ -669,7 +669,7 @@ pub(crate) fn handle_ram_watch_key(ms: &mut MenuState, _emu: &mut Emulator, keyc
                 clamp_scroll(ms);
             }
         }
-        winit::event::VirtualKeyCode::Back => {
+        winit::keyboard::KeyCode::Backspace => {
             if editing {
                 let mut st = RAM_WATCH_STATE.lock().unwrap();
                 if st.editor_focus == EDIT_FOCUS_ADDR {
@@ -687,7 +687,7 @@ pub(crate) fn handle_ram_watch_key(ms: &mut MenuState, _emu: &mut Emulator, keyc
                 }
             }
         }
-        winit::event::VirtualKeyCode::Left => {
+        winit::keyboard::KeyCode::ArrowLeft => {
             if editing {
                 let mut st = RAM_WATCH_STATE.lock().unwrap();
                 if st.editor_focus == EDIT_FOCUS_ADDR {
@@ -697,7 +697,7 @@ pub(crate) fn handle_ram_watch_key(ms: &mut MenuState, _emu: &mut Emulator, keyc
                 }
             }
         }
-        winit::event::VirtualKeyCode::Right => {
+        winit::keyboard::KeyCode::ArrowRight => {
             if editing {
                 let mut st = RAM_WATCH_STATE.lock().unwrap();
                 if st.editor_focus == EDIT_FOCUS_ADDR {
@@ -707,7 +707,7 @@ pub(crate) fn handle_ram_watch_key(ms: &mut MenuState, _emu: &mut Emulator, keyc
                 }
             }
         }
-        winit::event::VirtualKeyCode::Up | winit::event::VirtualKeyCode::Down => {
+        winit::keyboard::KeyCode::ArrowUp | winit::keyboard::KeyCode::ArrowDown => {
             if !editing {
                 let count = RAM_WATCH_STATE.lock().unwrap().entries.len();
                 if count == 0 {
@@ -720,7 +720,7 @@ pub(crate) fn handle_ram_watch_key(ms: &mut MenuState, _emu: &mut Emulator, keyc
                         0
                     }
                 };
-                let new_sel = if keycode == winit::event::VirtualKeyCode::Up {
+                let new_sel = if keycode == winit::keyboard::KeyCode::ArrowUp {
                     sel.saturating_sub(1)
                 } else {
                     (sel + 1).min(count - 1)
@@ -733,12 +733,12 @@ pub(crate) fn handle_ram_watch_key(ms: &mut MenuState, _emu: &mut Emulator, keyc
                 }
             }
         }
-        winit::event::VirtualKeyCode::PageUp => {
+        winit::keyboard::KeyCode::PageUp => {
             if !editing {
                 handle_ram_watch_scroll(ms, 10);
             }
         }
-        winit::event::VirtualKeyCode::PageDown => {
+        winit::keyboard::KeyCode::PageDown => {
             if !editing {
                 handle_ram_watch_scroll(ms, -10);
             }

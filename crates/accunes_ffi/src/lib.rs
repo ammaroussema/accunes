@@ -462,7 +462,7 @@ pub extern "C" fn accunes_version() -> *const c_char {
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeCreate(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     sample_rate: f64,
 ) -> i64 {
@@ -471,7 +471,7 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeCreate(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeDestroy(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
 ) {
@@ -480,28 +480,31 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeDestroy(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeLoadRom(
-    env: jni::JNIEnv,
+    mut env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
     data: jni::objects::JByteArray,
 ) -> i32 {
-    let bytes = match env.convert_byte_array(data) {
-        Ok(b) => b,
-        Err(_) => return -1,
+    let bytes = match env.with_env(|env| env.convert_byte_array(&data)).into_outcome() {
+        jni::Outcome::Ok(b) => b,
+        _ => return -1,
     };
     accunes_load_rom(handle as *mut MobileEmulator, bytes.as_ptr(), bytes.len())
 }
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeLoadRomFile(
-    mut env: jni::JNIEnv,
+    mut env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
     path: jni::objects::JString,
 ) -> i32 {
-    let path_str: String = match env.get_string(&path) {
-        Ok(s) => s.into(),
-        Err(_) => return -1,
+    let path_str: String = match env
+        .with_env(|env| path.try_to_string(env))
+        .into_outcome()
+    {
+        jni::Outcome::Ok(s) => s,
+        _ => return -1,
     };
     let cstr = match CString::new(path_str) {
         Ok(s) => s,
@@ -512,7 +515,7 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeLoadRomFile(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeStepFrame(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
 ) {
@@ -521,34 +524,42 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeStepFrame(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeDrainAudioStereo(
-    env: jni::JNIEnv,
+    mut env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
     buffer: jni::objects::JFloatArray,
 ) -> i32 {
-    let len = match env.get_array_length(&buffer) {
-        Ok(l) => l as usize,
-        Err(_) => return 0,
-    };
     let emu = handle as *mut MobileEmulator;
-    if emu.is_null() || len < 2 {
+    if emu.is_null() {
         return 0;
     }
-    let frames = len / 2;
-    let emu_ref = &mut *emu;
-    if emu_ref.audio_scratch.len() < len {
-        emu_ref.audio_scratch.resize(len, 0.0);
+    match env
+        .with_env(|env| -> jni::errors::Result<i32> {
+            let len = buffer.len(env)?;
+            if len < 2 {
+                return Ok(0);
+            }
+            let frames = len / 2;
+            let emu_ref = &mut *emu;
+            if emu_ref.audio_scratch.len() < len {
+                emu_ref.audio_scratch.resize(len, 0.0);
+            }
+            let drained = accunes_drain_audio_stereo(emu, emu_ref.audio_scratch.as_mut_ptr(), frames);
+            if drained > 0 {
+                buffer.set_region(env, 0, &emu_ref.audio_scratch[..drained * 2])?;
+            }
+            Ok(drained as i32)
+        })
+        .into_outcome()
+    {
+        jni::Outcome::Ok(v) => v,
+        _ => 0,
     }
-    let drained = accunes_drain_audio_stereo(emu, emu_ref.audio_scratch.as_mut_ptr(), frames);
-    if drained > 0 {
-        let _ = env.set_float_array_region(&buffer, 0, &emu_ref.audio_scratch[..drained * 2]);
-    }
-    drained as i32
 }
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeSetInputP1(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
     buttons: i32,
@@ -558,7 +569,7 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeSetInputP1(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeSetInputP2(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
     buttons: i32,
@@ -568,7 +579,7 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeSetInputP2(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeSetZapper(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
     x: i32,
@@ -580,7 +591,7 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeSetZapper(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeSaveState(
-    env: jni::JNIEnv,
+    mut env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
 ) -> jni::sys::jbyteArray {
@@ -594,9 +605,9 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeSaveState(
         return std::ptr::null_mut();
     }
     let slice = std::slice::from_raw_parts(ptr, len);
-    let result = match env.byte_array_from_slice(slice) {
-        Ok(arr) => arr.into_raw(),
-        Err(_) => std::ptr::null_mut(),
+    let result = match env.with_env(|env| env.byte_array_from_slice(slice)).into_outcome() {
+        jni::Outcome::Ok(arr) => arr.into_raw(),
+        _ => std::ptr::null_mut(),
     };
     accunes_free_bytes(ptr, len);
     result
@@ -604,21 +615,21 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeSaveState(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeLoadState(
-    env: jni::JNIEnv,
+    mut env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
     data: jni::objects::JByteArray,
 ) -> bool {
-    let bytes = match env.convert_byte_array(data) {
-        Ok(b) => b,
-        Err(_) => return false,
+    let bytes = match env.with_env(|env| env.convert_byte_array(&data)).into_outcome() {
+        jni::Outcome::Ok(b) => b,
+        _ => return false,
     };
     accunes_load_state(handle as *mut MobileEmulator, bytes.as_ptr(), bytes.len())
 }
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeGetSram(
-    env: jni::JNIEnv,
+    mut env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
 ) -> jni::sys::jbyteArray {
@@ -632,9 +643,9 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeGetSram(
         return std::ptr::null_mut();
     }
     let slice = std::slice::from_raw_parts(ptr, len);
-    let result = match env.byte_array_from_slice(slice) {
-        Ok(arr) => arr.into_raw(),
-        Err(_) => std::ptr::null_mut(),
+    let result = match env.with_env(|env| env.byte_array_from_slice(slice)).into_outcome() {
+        jni::Outcome::Ok(arr) => arr.into_raw(),
+        _ => std::ptr::null_mut(),
     };
     accunes_free_bytes(ptr, len);
     result
@@ -642,21 +653,21 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeGetSram(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeSetSram(
-    env: jni::JNIEnv,
+    mut env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
     data: jni::objects::JByteArray,
 ) -> bool {
-    let bytes = match env.convert_byte_array(data) {
-        Ok(b) => b,
-        Err(_) => return false,
+    let bytes = match env.with_env(|env| env.convert_byte_array(&data)).into_outcome() {
+        jni::Outcome::Ok(b) => b,
+        _ => return false,
     };
     accunes_set_sram(handle as *mut MobileEmulator, bytes.as_ptr(), bytes.len())
 }
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeReset(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
 ) {
@@ -665,7 +676,7 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeReset(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativePowerCycle(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
 ) {
@@ -674,7 +685,7 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativePowerCycle(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeGetFramebufferPtr(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
 ) -> i64 {
@@ -683,7 +694,7 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeGetFramebufferPtr(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeCopyFramebuffer(
-    env: jni::JNIEnv,
+    mut env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
     dest: jni::objects::JByteBuffer,
@@ -693,16 +704,19 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeCopyFramebuffer(
     if emu.is_null() {
         return false;
     }
-    let ptr = match env.get_direct_buffer_address(&dest) {
-        Ok(p) => p,
-        Err(_) => return false,
+    let ptr = match env
+        .with_env(|env| env.get_direct_buffer_address(&dest))
+        .into_outcome()
+    {
+        jni::Outcome::Ok(p) => p,
+        _ => return false,
     };
     accunes_copy_framebuffer(emu, ptr, format as u32)
 }
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeGetRomCrc(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
 ) -> i32 {
@@ -711,7 +725,7 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeGetRomCrc(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeGetRomMapper(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
 ) -> i32 {
@@ -720,7 +734,7 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativeGetRomMapper(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativePeekMemory(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
     addr: i32,
@@ -730,7 +744,7 @@ pub unsafe extern "system" fn Java_com_accunes_Emulator_nativePeekMemory(
 
 #[no_mangle]
 pub unsafe extern "system" fn Java_com_accunes_Emulator_nativePokeMemory(
-    _env: jni::JNIEnv,
+    _env: jni::EnvUnowned,
     _class: jni::objects::JClass,
     handle: i64,
     addr: i32,

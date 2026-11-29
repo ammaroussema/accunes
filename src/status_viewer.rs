@@ -1,7 +1,8 @@
 // status window!!!
 use crate::emulator::Emulator;
 use crate::{draw_rect, draw_text, point_in_rect, UiColors, MenuState};
-use winit::event::{MouseButton, VirtualKeyCode};
+use winit::event::MouseButton;
+use winit::keyboard::KeyCode;
 
 pub fn get_mapper_name(mapper: u16) -> &'static str {
     match mapper {
@@ -1183,35 +1184,35 @@ pub(crate) fn handle_status_viewer_click(
     }
 }
 
-pub(crate) fn handle_status_viewer_key(ms: &mut MenuState, emu: &Emulator, keycode: VirtualKeyCode) {
+pub(crate) fn handle_status_viewer_key(ms: &mut MenuState, emu: &Emulator, keycode: KeyCode) {
     match keycode {
-        VirtualKeyCode::Escape => {
+        KeyCode::Escape => {
             ms.show_status_window = false;
         }
-        VirtualKeyCode::Up => {
+        KeyCode::ArrowUp => {
             ms.status_scroll = ms.status_scroll.saturating_sub(1);
         }
-        VirtualKeyCode::Down => {
+        KeyCode::ArrowDown => {
             let lines = build_status_lines(emu, ms);
             let max_scroll = lines.len().saturating_sub(1);
             ms.status_scroll = (ms.status_scroll + 1).min(max_scroll);
         }
-        VirtualKeyCode::PageUp => {
+        KeyCode::PageUp => {
             ms.status_scroll = ms.status_scroll.saturating_sub(10);
         }
-        VirtualKeyCode::PageDown => {
+        KeyCode::PageDown => {
             let lines = build_status_lines(emu, ms);
             let max_scroll = lines.len().saturating_sub(1);
             ms.status_scroll = (ms.status_scroll + 10).min(max_scroll);
         }
-        VirtualKeyCode::Home => {
+        KeyCode::Home => {
             ms.status_scroll = 0;
         }
-        VirtualKeyCode::End => {
+        KeyCode::End => {
             let lines = build_status_lines(emu, ms);
             ms.status_scroll = lines.len().saturating_sub(1);
         }
-        VirtualKeyCode::C => {
+        KeyCode::KeyC => {
             let lines = build_status_lines(emu, ms);
             let mut full_text = String::new();
             for line in lines {

@@ -2331,7 +2331,7 @@ impl Emulator {
             if self.cart.as_ref().is_some_and(|c| matches!(c.memory_mapper, 99 | 604)) {
                 if let Some(cart) = self.cart.as_mut() {
                     cart.with_mapper(|mapper, cart| mapper.store_prg(cart, address, input));
-                    cart.refresh_prg_bank_offsets();
+                    cart.refresh_bank_offsets();
                 }
             }
         } else if address == 0x4017 {
@@ -2560,7 +2560,8 @@ impl Emulator {
                 }
             }
             let cart = self.cart.as_mut().unwrap();
-            cart.refresh_prg_bank_offsets();
+            cart.refresh_bank_offsets();
+            self.expansion_audio_type = cart.mapper_chip.expansion_audio_type();
 
             if irq_ack {
                 self.irq_level_detector = false;
@@ -2678,6 +2679,7 @@ impl Emulator {
             0x4010 => {
                 self.apu_dmc_enable_irq = (input & 0x80) != 0;
                 self.apu_dmc_loop = (input & 0x40) != 0;
+                self.apu_dmc_rate4 = input & 0xF;
                 self.apu_dmc_rate = if self.is_pal() { APU_DMC_RATE_LUT_PAL } else { APU_DMC_RATE_LUT_NTSC }[(input & 0xF) as usize];
                 if !self.apu_dmc_enable_irq {
                     self.apu_status_dmc_interrupt = false;
@@ -2744,17 +2746,22 @@ impl Emulator {
                 self.irq_level_detector = false;
 
                 // dma explicit abort
+                let dmc_reload = if self.is_pal() {
+                    APU_DMC_RATE_LFSR_LUT_PAL[self.apu_dmc_rate4 as usize]
+                } else {
+                    APU_DMC_RATE_LFSR_LUT_NTSC[self.apu_dmc_rate4 as usize]
+                };
                 if !self.apu_status_delayed_dmc
-                    && ((self.apu_channel_timer_dmc == 2 && !self.apu_put_cycle)
-                        || (self.apu_channel_timer_dmc == self.apu_dmc_rate && self.apu_put_cycle))
+                    && ((self.apu_dmc_lfsr == 1 && !self.apu_put_cycle)
+                        || (self.apu_dmc_lfsr == dmc_reload && self.apu_put_cycle))
                 {
                     self.apu_delayed_dmc_4015 = if self.apu_put_cycle { 5 } else { 6 };
                 }
 
                 // dma implicit abort
                 if self.apu_status_delayed_dmc
-                    && ((self.apu_channel_timer_dmc == 10 && !self.apu_put_cycle)
-                        || (self.apu_channel_timer_dmc == 8 && self.apu_put_cycle))
+                    && ((self.apu_dmc_lfsr == 17 && !self.apu_put_cycle)
+                        || (self.apu_dmc_lfsr == 8 && self.apu_put_cycle))
                 {
                     self.apu_set_implicit_abort_dmc_4015 = true;
                 }
@@ -2880,6 +2887,29 @@ pub static APU_DMC_RATE_LUT_NTSC: [u16; 16] = [
 pub static APU_DMC_RATE_LUT_PAL: [u16; 16] = [
     398, 354, 316, 298, 276, 236, 210, 198, 176, 148, 132, 118, 98, 78, 66, 50,
 ];
+
+const fn compute_dmc_lfsr_lut(rates: [u16; 16]) -> [u16; 16] {
+    let mut lut = [0u16; 16];
+    let mut i = 0;
+    while i < 16 {
+        let steps = (rates[i] / 2) - 1;
+        let mut s = 1u16;
+        let mut k = 0;
+        while k < steps {
+            let b8 = (s & 0x100) != 0;
+            let b4 = (s & 0x008) != 0;
+            let b0 = b4 ^ b8;
+            s = ((s & 0xFF) << 1) | (b0 as u16);
+            k += 1;
+        }
+        lut[i] = s;
+        i += 1;
+    }
+    lut
+}
+
+pub static APU_DMC_RATE_LFSR_LUT_NTSC: [u16; 16] = compute_dmc_lfsr_lut(APU_DMC_RATE_LUT_NTSC);
+pub static APU_DMC_RATE_LFSR_LUT_PAL: [u16; 16] = compute_dmc_lfsr_lut(APU_DMC_RATE_LUT_PAL);
 
 impl Emulator {
     pub(crate) fn read_vs_protection(&mut self, address: u16) -> Option<u8> {

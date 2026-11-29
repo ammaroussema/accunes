@@ -758,7 +758,7 @@ pub trait Mapper: Send {
 
     // expanded audio for mappers with extra audio channels
     fn audio_sample(&self) -> f32 { 0.0 }
-    fn expansion_audio_type(&self) -> ExpansionAudioType { ExpansionAudioType::Other }
+    fn expansion_audio_type(&self) -> ExpansionAudioType { ExpansionAudioType::None }
 
     // famicom study box audio output
     fn extra_audio(&mut self, _out: &mut Vec<f32>, _count: usize, _host_sample_rate: u32) {}
@@ -825,6 +825,43 @@ pub trait Mapper: Send {
     /// fast PRG bank offsets for ..= (8 slots of 4KB each)
     fn prg_bank_offsets(&self, _cart: &Cartridge) -> Option<[usize; 8]> {
         None
+    }
+
+    /// fast CHR bank offsets for $0000..=$1FFF (8 slots of 1KB each)
+    fn chr_bank_offsets(&self, _cart: &Cartridge) -> Option<[usize; 8]> {
+        None
+    }
+
+    /// fast nametable offsets for $2000..=$2FFF (4 slots of 1KB each)
+    fn nt_bank_offsets(&self, _cart: &Cartridge) -> Option<[usize; 4]> {
+        None
+    }
+}
+
+#[inline(always)]
+pub(crate) fn fixed_chr_bank_offsets(cart: &Cartridge, bank_8k: usize) -> Option<[usize; 8]> {
+    let len = if cart.using_chr_ram {
+        cart.chr_ram.len()
+    } else {
+        cart.chr_rom.len()
+    };
+    if len == 0 || (len & 0x3FF) != 0 {
+        return None;
+    }
+    let base = (bank_8k * 0x2000) % len;
+    let mut offsets = [0; 8];
+    for i in 0..8 {
+        offsets[i] = (base + i * 0x400) % len;
+    }
+    Some(offsets)
+}
+
+#[inline(always)]
+pub(crate) fn standard_nt_bank_offsets(horizontal: bool) -> [usize; 4] {
+    if horizontal {
+        [0, 0, 1024, 1024]
+    } else {
+        [0, 1024, 0, 1024]
     }
 }
 
