@@ -24,9 +24,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@master
-        with:
-          toolchain: ${{ runner.os == 'macOS' && '1.79.0' || 'stable' }}
+      - uses: dtolnay/rust-toolchain@stable
 
       - name: Install platform dependencies
         shell: bash
@@ -137,9 +135,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - uses: dtolnay/rust-toolchain@master
+      - uses: dtolnay/rust-toolchain@stable
         with:
-          toolchain: 1.79.0
           targets: aarch64-apple-ios
 
       - name: Build iOS Rust Static Library
