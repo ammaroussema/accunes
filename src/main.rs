@@ -773,6 +773,56 @@ fn open_movie_confirm(ms: &mut MenuState, text: &str, save_label: &str, discard_
     ms.movie_confirm_action = action;
 }
 
+fn enforce_hardcore_state(
+    ms: &mut MenuState,
+    emu: &Arc<Mutex<Emulator>>,
+    cmd_tx: &std::sync::mpsc::Sender<EmuCommand>,
+    rom_loaded: bool,
+    initial_ram_mode: config::InitialRam,
+    speed_scale: &AtomicU32,
+    frame_advance_pending: &AtomicU32,
+    reason: &str,
+) -> bool {
+    ms.show_debugger_window = false;
+    ms.show_ppu_viewer_window = false;
+    ms.show_nametable_viewer_window = false;
+    ms.show_header_window = false;
+    ms.show_ram_search_window = false;
+    ms.show_ram_watch_window = false;
+    ms.show_memory_watch_window = false;
+    ms.show_cheats_window = false;
+    ms.show_cheat_edit_dialog = false;
+    ms.show_cheat_db_dialog = false;
+
+    frame_advance_pending.store(0, Ordering::Relaxed);
+
+    let mut speed_reset = false;
+    if ms.current_speed < SPEED_DEFAULT {
+        ms.current_speed = SPEED_DEFAULT;
+        speed_scale.store(SPEED_DEFAULT, Ordering::Relaxed);
+        speed_reset = true;
+    }
+
+    {
+        let mut e = emu.lock().unwrap();
+        e.breakpoints.clear();
+        e.breakpoint_hit = false;
+        if e.movie.active() {
+            e.movie.stop();
+            status_viewer::log_status_message(ms, "Movie stopped — movies are disabled in hardcore mode".to_string());
+        }
+        e.cheats.rebuild_active();
+    }
+
+    if rom_loaded {
+        let _ = cmd_tx.send(EmuCommand::PowerCycle(initial_ram_mode));
+        ms.ra_mode_toast = Some((std::time::Instant::now(), true));
+        status_viewer::log_status_message(ms, format!("{} — Power Cycle applied", reason));
+    }
+
+    speed_reset
+}
+
 // â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€â”€
 
 #[derive(Clone, Debug, PartialEq)]
@@ -1379,7 +1429,8 @@ const MEGAMAN_COLORS: UiColors = UiColors {
     dip_on_fill: 0xFF00CCFF,
 };
 
-const APP_VERSION: &str = "1.8.2";
+const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
+const APP_TITLE: &str = concat!("AccuNES ", env!("CARGO_PKG_VERSION"));
 
 fn strip_version_prefix(s: &str) -> &str {
     s.trim_start_matches(|c: char| c.is_ascii_alphabetic())
@@ -2628,7 +2679,7 @@ fn compute_ra_profile_layout(width: usize, height: usize, menu_height: usize, sc
     let content_x = win_x + (15.0 * sc).round() as usize;
     let content_w = win_w - (30.0 * sc).round() as usize;
     let row_h = (24.0 * sc).round() as usize;
-    let hardcore_y = win_y + title_h + (15.0 * sc).round() as usize + row_h * 5 + (6.0 * sc).round() as usize;
+    let hardcore_y = win_y + title_h + (15.0 * sc).round() as usize + row_h * 6 + (6.0 * sc).round() as usize;
     let hardcore_box_w = (90.0 * sc).round() as usize;
     let hardcore_box_h = (20.0 * sc).round() as usize;
     let hardcore_box_x = win_x + win_w - (15.0 * sc).round() as usize - hardcore_box_w;
@@ -2693,12 +2744,14 @@ fn render_ra_profile(
     }
     let u = user.as_ref().unwrap();
     let game = ra::get_game();
-    let rows: [(&str, String); 5] = [
+    let rp = ra::get_rich_presence().unwrap_or_else(|| "-".to_string());
+    let rows: [(&str, String); 6] = [
         ("User", u.username.clone()),
         ("Display Name", u.display_name.clone()),
         ("Score", u.score.to_string()),
         ("Softcore Score", u.score_softcore.to_string()),
         ("Game", game.as_ref().map(|g| g.title.clone()).unwrap_or_else(|| "-".to_string())),
+        ("Rich Presence", rp),
     ];
     let base_y = win_y + layout.title_h + (15.0 * sc).round() as usize;
     for (i, (label, value)) in rows.iter().enumerate() {
@@ -4009,7 +4062,7 @@ fn main() {
 
     let event_loop = EventLoop::new().expect("Failed to create event loop");
     let window_attrs = Window::default_attributes()
-        .with_title("AccuNES 1.8.2")
+        .with_title(APP_TITLE)
         .with_inner_size(winit::dpi::PhysicalSize::new(window_width, window_height))
         .with_window_icon(Some(icon));
 
@@ -4835,12 +4888,16 @@ fn main() {
                     e.capture_rewind_state();
                 }
                 e.core_frame_advance();
-                ram_search::on_frame(&mut e);
-                ram_watch::on_frame(&mut e);
-                memory_watch::on_frame(&mut e);
-                if e.breakpoint_hit {
+                if !ra::hardcore_active() {
+                    ram_search::on_frame(&mut e);
+                    ram_watch::on_frame(&mut e);
+                    memory_watch::on_frame(&mut e);
+                    if e.breakpoint_hit {
+                        e.breakpoint_hit = false;
+                        paused_thread.store(true, Ordering::Relaxed);
+                    }
+                } else if e.breakpoint_hit {
                     e.breakpoint_hit = false;
-                    paused_thread.store(true, Ordering::Relaxed);
                 }
                 ra::do_frame(&e);
                 if ra::take_reset_requested() {
@@ -5899,6 +5956,25 @@ fn main() {
                                             ms2.ra_login_pass_caret = 0;
                                             ms2.ra_login_error.clear();
                                             paused_clone.store(false, Ordering::Relaxed);
+                                            let rom_loaded = *rom_loaded_clone.borrow();
+                                            if rom_loaded {
+                                                ra::load_current_rom_if_needed();
+                                            }
+                                            if ra::hardcore_active() {
+                                                let speed_reset = enforce_hardcore_state(
+                                                    &mut ms2,
+                                                    &emu_clone,
+                                                    &cmd_tx,
+                                                    rom_loaded,
+                                                    *initial_ram_clone.borrow(),
+                                                    &speed_scale_clone,
+                                                    &frame_advance_pending_clone,
+                                                    "Hardcore mode active on login",
+                                                );
+                                                if speed_reset {
+                                                    update_speed_audio(SPEED_DEFAULT, &phase_inc_clone, &audio_device_rate_clone, &audio_rate_clone, &audio_buffer_clone2);
+                                                }
+                                            }
                                         }
                                         Err(err) => {
                                             let mut ms2 = menu_state_clone.borrow_mut();
@@ -9647,6 +9723,25 @@ if ms.show_hotkeys_settings {
                                         ms_mut.ra_login_pass_caret = 0;
                                         ms_mut.ra_login_error.clear();
                                         paused_clone.store(false, Ordering::Relaxed);
+                                        let rom_loaded = *rom_loaded_clone.borrow();
+                                        if rom_loaded {
+                                            ra::load_current_rom_if_needed();
+                                        }
+                                        if ra::hardcore_active() {
+                                            let speed_reset = enforce_hardcore_state(
+                                                &mut ms_mut,
+                                                &emu_clone,
+                                                &cmd_tx,
+                                                rom_loaded,
+                                                *initial_ram_clone.borrow(),
+                                                &speed_scale_clone,
+                                                &frame_advance_pending_clone,
+                                                "Hardcore mode active on login",
+                                            );
+                                            if speed_reset {
+                                                update_speed_audio(SPEED_DEFAULT, &phase_inc_clone, &audio_device_rate_clone, &audio_rate_clone, &audio_buffer_clone2);
+                                            }
+                                        }
                                     }
                                     Err(err) => {
                                         menu_state_clone.borrow_mut().ra_login_error = err;
@@ -9689,15 +9784,24 @@ if ms.show_hotkeys_settings {
                         } else if point_in_rect(mx, my, layout.hardcore_box_x, layout.hardcore_box_y, layout.hardcore_box_w, layout.hardcore_box_h) {
                             let enabling = !ra::hardcore_active();
                             ra::set_hardcore(enabling);
-                            if enabling && *rom_loaded_clone.borrow() {
-                                let _ = cmd_tx.send(EmuCommand::PowerCycle(*initial_ram_clone.borrow()));
-                                status_viewer::log_status_message(&mut menu_state_clone.borrow_mut(), "Hardcore mode enabled — Power Cycle applied".to_string());
+                            if enabling {
+                                let mut ms_mut = menu_state_clone.borrow_mut();
+                                let speed_reset = enforce_hardcore_state(
+                                    &mut ms_mut,
+                                    &emu_clone,
+                                    &cmd_tx,
+                                    *rom_loaded_clone.borrow(),
+                                    *initial_ram_clone.borrow(),
+                                    &speed_scale_clone,
+                                    &frame_advance_pending_clone,
+                                    "Hardcore mode enabled",
+                                );
+                                if speed_reset {
+                                    update_speed_audio(SPEED_DEFAULT, &phase_inc_clone, &audio_device_rate_clone, &audio_rate_clone, &audio_buffer_clone2);
+                                }
+                            } else {
+                                emu_clone.lock().unwrap().cheats.rebuild_active();
                             }
-                            if enabling && emu_clone.lock().unwrap().movie.active() {
-                                emu_clone.lock().unwrap().movie.stop();
-                                status_viewer::log_status_message(&mut menu_state_clone.borrow_mut(), "Movie stopped — movies are disabled in hardcore mode".to_string());
-                            }
-                            emu_clone.lock().unwrap().cheats.rebuild_active();
                         }
                     } else if ms.show_cheat_edit_dialog {
                         drop(ms);
@@ -13927,9 +14031,9 @@ let region_anchor_y = options_positions.get(6).map(|p| p.1).unwrap_or(dropdown_y
                         } else if lower.ends_with(".fds") || lower.ends_with(".qd") || lower.ends_with(".studybox") || lower.ends_with(".study") {
                             filename.truncate(filename.len() - 4);
                         }
-                        format!("AccuNES 1.8.2: {}", filename)
+                        format!("{}: {}", APP_TITLE, filename)
                     } else {
-                        "AccuNES 1.8.2".to_string()
+                        APP_TITLE.to_string()
                     };
                     let title = if *fps_mode_clone.borrow() == config::FpsMode::Window {
                         format!("{} - {} FPS", base_title, fps)
@@ -14936,7 +15040,7 @@ let submenu_item_h = (16.0 * scale).round() as usize;
                         "AccuNES",
                         "Accurate NES/Famicom Emulator",
                         "Created by: Oussema Ammar",
-                        "Version: 1.8.2",
+                        concat!("Version: ", env!("CARGO_PKG_VERSION")),
                     ];
                     let line_spacing = (20.0 * scale).round() as usize;
                     let icon_offset = if ms.about_icon_data.is_some() { (50.0 * scale).round() as usize } else { 0 };
@@ -17752,22 +17856,39 @@ draw_text(&mut buffer, input_display_cb_x + cb_w + input_display_text_gap, input
                         draw_rect(&mut buffer, toast_x + toast_w - bt, toast_y, bt, toast_h, width, colors.window_border);
                         draw_rect(&mut buffer, toast_x, toast_y + toast_h - bt, toast_w, bt, width, colors.window_border);
                         let icon_display = (32.0 * scale).round() as usize;
-                        if let Some(icon) = ra::get_icon(&toast.badge_url) {
+                        let has_icon = if let Some(icon) = ra::get_icon(&toast.badge_url) {
                             let icon_scale = (icon_display as f32 / icon.w.max(1) as f32).min(icon_display as f32 / icon.h.max(1) as f32);
                             let icon_y = toast_y + (toast_h.saturating_sub(icon_display)) / 2;
                             draw_image_rgba(&mut buffer, toast_x + (8.0 * scale).round() as usize, icon_y, width, &icon.data, icon.w.max(1), icon.h.max(1), icon_scale);
-                        }
-                        let text_x = toast_x + icon_display + (8.0 * scale).round() as usize + (8.0 * scale).round() as usize;
-                        let header = if toast.hardcore { "Achievement Unlocked (Hardcore)" } else { "Achievement Unlocked" };
+                            true
+                        } else {
+                            false
+                        };
+                        let text_x = if has_icon || !toast.badge_url.is_empty() {
+                            toast_x + icon_display + (8.0 * scale).round() as usize + (8.0 * scale).round() as usize
+                        } else {
+                            toast_x + (10.0 * scale).round() as usize
+                        };
+                        let default_header = if toast.hardcore { "Achievement Unlocked (Hardcore)" } else { "Achievement Unlocked" };
+                        let header = toast.header_override.as_deref().unwrap_or(default_header);
                         draw_text(&mut buffer, text_x, toast_y + (6.0 * scale).round() as usize, width, header, colors.menu_text, scale);
                         draw_text(&mut buffer, text_x, toast_y + (20.0 * scale).round() as usize, width, &toast.title, colors.menu_text, scale);
-                        let desc = if toast.description.chars().count() > 32 {
-                            let t: String = toast.description.chars().take(29).collect();
-                            format!("{}...", t)
+                        let footer = if let Some(ref f) = toast.footer_override {
+                            if f.chars().count() > 36 {
+                                let t: String = f.chars().take(33).collect();
+                                format!("{}...", t)
+                            } else {
+                                f.clone()
+                            }
                         } else {
-                            toast.description.clone()
+                            let desc = if toast.description.chars().count() > 32 {
+                                let t: String = toast.description.chars().take(29).collect();
+                                format!("{}...", t)
+                            } else {
+                                toast.description.clone()
+                            };
+                            format!("{} — {} points", desc, toast.points)
                         };
-                        let footer = format!("{} — {} points", desc, toast.points);
                         draw_text(&mut buffer, text_x, toast_y + (34.0 * scale).round() as usize, width, &footer, colors.disabled_text, scale);
                     }
                 }
@@ -17838,6 +17959,25 @@ draw_text(&mut buffer, input_display_cb_x + cb_w + input_display_text_gap, input
                         let text_x = pi_x + bt + (4.0 * scale).round() as usize;
                         let text_y = pi_y + (3.0 * scale).round() as usize;
                         draw_text(&mut buffer, text_x, text_y, width, &label_text, colors.menu_text, scale);
+                    }
+                    let trackers = ra::get_leaderboard_trackers_snapshot();
+                    if !trackers.is_empty() {
+                        let ms_ref = menu_state_clone.borrow();
+                        let base_y = ms_ref.menu_height + (4.0 * scale).round() as usize + (44.0 * scale).round() as usize;
+                        drop(ms_ref);
+                        let tr_x = (8.0 * scale).round() as usize;
+                        let tr_h = (18.0 * scale).round() as usize;
+                        let bt = (2.0 * scale).round() as usize;
+                        for (idx, (_, display)) in trackers.iter().enumerate() {
+                            let tr_y = base_y + idx * (tr_h + (4.0 * scale).round() as usize);
+                            let tr_w = ((display.len().max(6) as f32 * 8.0 + 12.0) * scale).round() as usize;
+                            draw_rect(&mut buffer, tr_x, tr_y, tr_w, tr_h, width, colors.window_bg);
+                            draw_rect(&mut buffer, tr_x, tr_y, tr_w, bt, width, colors.window_border);
+                            draw_rect(&mut buffer, tr_x, tr_y, bt, tr_h, width, colors.window_border);
+                            draw_rect(&mut buffer, tr_x + tr_w - bt, tr_y, bt, tr_h, width, colors.window_border);
+                            draw_rect(&mut buffer, tr_x, tr_y + tr_h - bt, tr_w, bt, width, colors.window_border);
+                            draw_text(&mut buffer, tr_x + bt + (4.0 * scale).round() as usize, tr_y + (3.0 * scale).round() as usize, width, display, colors.menu_text, scale);
+                        }
                     }
                 }
 

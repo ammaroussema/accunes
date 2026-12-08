@@ -1,6 +1,6 @@
 [package]
 name = "accunes"
-version = "1.8.2"
+version.workspace = true
 edition = "2021"
 description = "Accurate NES/Famicom Emulator"
 
@@ -9,6 +9,9 @@ members = [
     ".",
     "crates/accunes_ffi",
 ]
+
+[workspace.package]
+version = "1.8.3"
 
 [lib]
 name = "accunes_core"

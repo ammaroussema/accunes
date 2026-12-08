@@ -115,3 +115,9 @@ if you have feedback or ideas, feel free to send them through github!
 - [feos, HardwareMan and r57shell]: made the PAL video filter!
 - [RetroAchievements](https://retroachievements.org/): made the achievements api for nes games!
 - [NesDev](https://www.nesdev.org/): can't forget the classics! if you're ever making a nes emulator, there's nothing more perfect than this site!!!
+
+## License, Privacy & Transparency
+- **monetization:** accunes is 100% free and open-source software with no paid tiers, ads, or in-app purchases!!!
+- **license:** licensed under the GNU General Public License v3.0; see [LICENSE](LICENSE)!!
+- **third-party notices:** see [THIRD_PARTY_LICENSES.md](THIRD_PARTY_LICENSES.md) for all shipped libraries, licenses, and upstream links!!
+- **privacy policy:** see [PRIVACY.md](PRIVACY.md) for local storage, third-party network connections (retroachievements/github), data retention, and GDPR details!!

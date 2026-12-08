@@ -1,6 +1,6 @@
 // reorganized into libraries for web support!!!
 
-pub const APP_VERSION: &str = "1.8.0";
+pub const APP_VERSION: &str = env!("CARGO_PKG_VERSION");
 
 pub mod apu;
 pub mod audio;

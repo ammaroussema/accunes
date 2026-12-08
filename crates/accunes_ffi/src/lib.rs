@@ -456,7 +456,7 @@ pub unsafe extern "C" fn accunes_insert_coin(emu: *mut MobileEmulator, coin: u8)
 
 #[no_mangle]
 pub extern "C" fn accunes_version() -> *const c_char {
-    static VERSION: &[u8] = b"1.8.0\0";
+    static VERSION: &[u8] = concat!(env!("CARGO_PKG_VERSION"), "\0").as_bytes();
     VERSION.as_ptr() as *const c_char
 }
 

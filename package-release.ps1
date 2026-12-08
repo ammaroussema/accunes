@@ -128,6 +128,14 @@ if (Test-Path -LiteralPath $DataSource -PathType Container) {
     Write-Host "Copied data/ -> $PackageDir"
 }
 
+foreach ($DocFile in @("LICENSE", "THIRD_PARTY_LICENSES.md")) {
+    $DocSource = Join-Path $ProjectRoot $DocFile
+    if (Test-Path -LiteralPath $DocSource -PathType Leaf) {
+        Copy-Item -LiteralPath $DocSource -Destination (Join-Path $PackageDir $DocFile) -Force
+        Write-Host "Copied $DocFile -> $PackageDir"
+    }
+}
+
 $ZipName = "accunes-$version-$Suffix.zip"
 $ZipPath = Join-Path $ProjectRoot "$TargetDir/$ZipName"
 if (Test-Path -LiteralPath $ZipPath) { Remove-Item -LiteralPath $ZipPath -Force }

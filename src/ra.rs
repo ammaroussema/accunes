@@ -29,12 +29,20 @@ use std::sync::{Arc, LazyLock, Mutex};
 pub const RC_CONSOLE_NINTENDO: u32 = 7;
 
 pub const RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED: u32 = 1;
+pub const RC_CLIENT_EVENT_LEADERBOARD_STARTED: u32 = 2;
+pub const RC_CLIENT_EVENT_LEADERBOARD_FAILED: u32 = 3;
+pub const RC_CLIENT_EVENT_LEADERBOARD_SUBMITTED: u32 = 4;
 pub const RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_SHOW: u32 = 5;
 pub const RC_CLIENT_EVENT_ACHIEVEMENT_CHALLENGE_INDICATOR_HIDE: u32 = 6;
 pub const RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_SHOW: u32 = 7;
 pub const RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_HIDE: u32 = 8;
 pub const RC_CLIENT_EVENT_ACHIEVEMENT_PROGRESS_INDICATOR_UPDATE: u32 = 9;
+pub const RC_CLIENT_EVENT_LEADERBOARD_TRACKER_SHOW: u32 = 10;
+pub const RC_CLIENT_EVENT_LEADERBOARD_TRACKER_HIDE: u32 = 11;
+pub const RC_CLIENT_EVENT_LEADERBOARD_TRACKER_UPDATE: u32 = 12;
+pub const RC_CLIENT_EVENT_LEADERBOARD_SCOREBOARD: u32 = 13;
 pub const RC_CLIENT_EVENT_RESET: u32 = 14;
+pub const RC_CLIENT_EVENT_GAME_COMPLETED: u32 = 15;
 
 #[allow(dead_code)]
 pub const RC_CLIENT_LOG_LEVEL_INFO: i32 = 3;
@@ -46,6 +54,7 @@ const RC_CLIENT_ACHIEVEMENT_STATE_UNLOCKED: u8 = 2;
 const RC_CLIENT_ACHIEVEMENT_STATE_DISABLED: u8 = 3;
 
 const HASH_BUF_SIZE: usize = 512;
+const RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR: i32 = -2;
 
 #[cfg_attr(not(target_arch = "wasm32"), link(name = "rcheevos", kind = "static"))]
 unsafe extern "C" {
@@ -100,6 +109,9 @@ fn rc_client_get_hardcore_enabled(client: *const rc_client_opaque) -> i32;
     fn rc_client_idle(client: *mut rc_client_opaque);
     fn rc_client_get_user_info(client: *const rc_client_opaque) -> *const RcClientUser;
     fn rc_client_get_game_info(client: *const rc_client_opaque) -> *const RcClientGame;
+    fn rc_client_get_leaderboard_info(client: *const rc_client_opaque, id: u32) -> *const RcClientLeaderboard;
+    fn rc_client_has_rich_presence(client: *mut rc_client_opaque) -> i32;
+    fn rc_client_get_rich_presence_message(client: *mut rc_client_opaque, buffer: *mut u8, buffer_size: usize) -> usize;
     fn rc_client_create_achievement_list(
         client: *mut rc_client_opaque,
         category: i32,
@@ -203,12 +215,47 @@ struct RcClientAchievement {
 }
 
 #[repr(C)]
+struct RcClientLeaderboard {
+    title: *const c_char,
+    description: *const c_char,
+    tracker_value: *const c_char,
+    id: u32,
+    state: u8,
+    format: u8,
+    lower_is_better: u8,
+}
+
+#[repr(C)]
+struct RcClientLeaderboardTracker {
+    display: [u8; 24],
+    id: u32,
+}
+
+#[repr(C)]
+struct RcClientLeaderboardScoreboardEntry {
+    username: *const c_char,
+    rank: u32,
+    score: [u8; 24],
+}
+
+#[repr(C)]
+struct RcClientLeaderboardScoreboard {
+    leaderboard_id: u32,
+    submitted_score: [u8; 24],
+    best_score: [u8; 24],
+    new_rank: u32,
+    num_entries: u32,
+    top_entries: *mut RcClientLeaderboardScoreboardEntry,
+    num_top_entries: u32,
+}
+
+#[repr(C)]
 struct RcClientEvent {
     kind: u32,
     achievement: *mut RcClientAchievement,
-    leaderboard: *mut c_void,
-    leaderboard_tracker: *mut c_void,
-    leaderboard_scoreboard: *mut c_void,
+    leaderboard: *mut RcClientLeaderboard,
+    leaderboard_tracker: *mut RcClientLeaderboardTracker,
+    leaderboard_scoreboard: *mut RcClientLeaderboardScoreboard,
     server_error: *mut c_void,
     subset: *mut c_void,
 }
@@ -288,13 +335,34 @@ unsafe extern "C" fn server_call_callback(
 
     std::thread::spawn(move || {
         let callback_data = callback_data_addr as *mut c_void;
+        let award_info = post_data
+            .as_deref()
+            .and_then(parse_award_achievement_params);
+
         let (status_code, body) = match perform_http(&url, post_data.as_deref()) {
-            Ok(b) => (200, b),
+            Ok((code, b)) => (code, b),
             Err(e) => {
                 eprintln!("[RA] HTTP error for {}: {}", url, e);
-                (-1, Vec::new())
+                (RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR, Vec::new())
             }
         };
+
+        if let Some((ref username, achievement_id, hardcore)) = award_info {
+            let is_retryable_failure = status_code == RC_API_SERVER_RESPONSE_RETRYABLE_CLIENT_ERROR
+                || status_code == 408
+                || status_code == 429
+                || (500..600).contains(&status_code);
+            if is_retryable_failure {
+                if let Some(ref data) = post_data {
+                    enqueue_offline_unlock(username, achievement_id, hardcore, &url, data);
+                }
+            } else if status_code == 200 {
+                remove_offline_unlock(username, achievement_id, hardcore);
+                try_flush_offline_queue(false);
+            }
+        } else if status_code == 200 {
+            try_flush_offline_queue(false);
+        }
 
         let resp = RcApiServerResponse {
             body: body.as_ptr() as *const c_char,
@@ -305,7 +373,7 @@ unsafe extern "C" fn server_call_callback(
     });
 }
 
-fn perform_http(url: &str, post_data: Option<&str>) -> Result<Vec<u8>, String> {
+fn perform_http(url: &str, post_data: Option<&str>) -> Result<(i32, Vec<u8>), String> {
     let config = ureq::Agent::config_builder()
         .tls_config(
             ureq::tls::TlsConfig::builder()
@@ -316,31 +384,33 @@ fn perform_http(url: &str, post_data: Option<&str>) -> Result<Vec<u8>, String> {
         .http_status_as_error(false)
         .build();
     let agent = ureq::Agent::new_with_config(config);
+    const USER_AGENT: &str = concat!("AccuNES/v", env!("CARGO_PKG_VERSION"));
     let result = match post_data {
         Some(data) => agent
             .post(url)
             .header("Content-Type", "application/x-www-form-urlencoded")
-            .header("User-Agent", "AccuNES/v1.8.2")
+            .header("User-Agent", USER_AGENT)
             .send(data),
-        None => agent.get(url).header("User-Agent", "AccuNES/v1.8.2").call(),
+        None => agent.get(url).header("User-Agent", USER_AGENT).call(),
     };
 
     match result {
         Ok(mut resp) => {
             use std::io::Read;
+            let status = resp.status().as_u16() as i32;
             let mut bytes = Vec::new();
             resp.body_mut()
                 .as_reader()
                 .take(4 * 1024 * 1024)
                 .read_to_end(&mut bytes)
                 .map_err(|e| e.to_string())?;
-            Ok(bytes)
+            Ok((status, bytes))
         }
         Err(e) => Err(e.to_string()),
     }
 }
 
-unsafe extern "C" fn event_handler(event: *const RcClientEvent, _client: *mut rc_client_opaque) {
+unsafe extern "C" fn event_handler(event: *const RcClientEvent, client: *mut rc_client_opaque) {
     let event = &*event;
     match event.kind {
         RC_CLIENT_EVENT_ACHIEVEMENT_TRIGGERED => {
@@ -363,8 +433,144 @@ unsafe extern "C" fn event_handler(event: *const RcClientEvent, _client: *mut rc
                     points,
                     hardcore,
                     badge_url: cstr_lossy(a.badge_url),
+                    header_override: None,
+                    footer_override: None,
                 });
             }
+        }
+        RC_CLIENT_EVENT_LEADERBOARD_STARTED => {
+            if !event.leaderboard.is_null() {
+                let lb = &*event.leaderboard;
+                let title = cstr_lossy(lb.title);
+                let desc = cstr_lossy(lb.description);
+                println!("[RA] Leaderboard started: {} ({})", title, desc);
+                TOASTS.lock().unwrap().push(RaToast {
+                    title,
+                    description: desc.clone(),
+                    points: 0,
+                    hardcore: HARDCORE_ACTIVE.load(Ordering::Relaxed),
+                    badge_url: game_badge_url(client),
+                    header_override: Some("Leaderboard Attempt Started".to_string()),
+                    footer_override: Some(desc),
+                });
+            }
+        }
+        RC_CLIENT_EVENT_LEADERBOARD_FAILED => {
+            if !event.leaderboard.is_null() {
+                let lb = &*event.leaderboard;
+                let title = cstr_lossy(lb.title);
+                println!("[RA] Leaderboard failed: {}", title);
+                TOASTS.lock().unwrap().push(RaToast {
+                    title,
+                    description: String::new(),
+                    points: 0,
+                    hardcore: HARDCORE_ACTIVE.load(Ordering::Relaxed),
+                    badge_url: game_badge_url(client),
+                    header_override: Some("Leaderboard Attempt Failed".to_string()),
+                    footer_override: Some("Attempt canceled or failed".to_string()),
+                });
+            }
+        }
+        RC_CLIENT_EVENT_LEADERBOARD_SUBMITTED => {
+            if !event.leaderboard.is_null() {
+                let lb = &*event.leaderboard;
+                let title = cstr_lossy(lb.title);
+                let val = cstr_lossy(lb.tracker_value);
+                println!("[RA] Leaderboard submitted: {} ({})", title, val);
+                TOASTS.lock().unwrap().push(RaToast {
+                    title,
+                    description: val.clone(),
+                    points: 0,
+                    hardcore: HARDCORE_ACTIVE.load(Ordering::Relaxed),
+                    badge_url: game_badge_url(client),
+                    header_override: Some("Leaderboard Score Submitted".to_string()),
+                    footer_override: Some(if val.is_empty() {
+                        "Score submitted".to_string()
+                    } else {
+                        format!("Score: {}", val)
+                    }),
+                });
+            }
+        }
+        RC_CLIENT_EVENT_LEADERBOARD_SCOREBOARD => {
+            if !event.leaderboard_scoreboard.is_null() {
+                let sb = &*event.leaderboard_scoreboard;
+                let submitted = cstr_fixed(&sb.submitted_score);
+                let best = cstr_fixed(&sb.best_score);
+                let lb_title = if !event.leaderboard.is_null() {
+                    cstr_lossy((*event.leaderboard).title)
+                } else if !client.is_null() {
+                    let info = rc_client_get_leaderboard_info(client, sb.leaderboard_id);
+                    if !info.is_null() {
+                        cstr_lossy((*info).title)
+                    } else {
+                        format!("Leaderboard #{}", sb.leaderboard_id)
+                    }
+                } else {
+                    format!("Leaderboard #{}", sb.leaderboard_id)
+                };
+                println!(
+                    "[RA] Leaderboard scoreboard: {} — {} (Rank #{} of {}, Best: {})",
+                    lb_title, submitted, sb.new_rank, sb.num_entries, best
+                );
+                TOASTS.lock().unwrap().push(RaToast {
+                    title: lb_title,
+                    description: submitted.clone(),
+                    points: 0,
+                    hardcore: HARDCORE_ACTIVE.load(Ordering::Relaxed),
+                    badge_url: game_badge_url(client),
+                    header_override: Some(format!("Rank #{} / {}", sb.new_rank, sb.num_entries)),
+                    footer_override: Some(format!("Score: {} (Best: {})", submitted, best)),
+                });
+            }
+        }
+        RC_CLIENT_EVENT_LEADERBOARD_TRACKER_SHOW
+        | RC_CLIENT_EVENT_LEADERBOARD_TRACKER_UPDATE => {
+            if !event.leaderboard_tracker.is_null() {
+                let tr = &*event.leaderboard_tracker;
+                let display = cstr_fixed(&tr.display);
+                let mut list = LEADERBOARD_TRACKERS.lock().unwrap();
+                if let Some(existing) = list.iter_mut().find(|t| t.id == tr.id) {
+                    existing.display = display;
+                } else {
+                    list.push(RaLeaderboardTracker {
+                        id: tr.id,
+                        display,
+                    });
+                }
+            }
+        }
+        RC_CLIENT_EVENT_LEADERBOARD_TRACKER_HIDE => {
+            if !event.leaderboard_tracker.is_null() {
+                let id = (*event.leaderboard_tracker).id;
+                LEADERBOARD_TRACKERS.lock().unwrap().retain(|t| t.id != id);
+            }
+        }
+        RC_CLIENT_EVENT_GAME_COMPLETED => {
+            let hardcore = HARDCORE_ACTIVE.load(Ordering::Relaxed);
+            let title = if !client.is_null() {
+                let g = rc_client_get_game_info(client);
+                if !g.is_null() {
+                    cstr_lossy((*g).title)
+                } else {
+                    "Game Completed".to_string()
+                }
+            } else {
+                "Game Completed".to_string()
+            };
+            TOASTS.lock().unwrap().push(RaToast {
+                title,
+                description: String::new(),
+                points: 0,
+                hardcore,
+                badge_url: game_badge_url(client),
+                header_override: Some(if hardcore {
+                    "Game Mastered!".to_string()
+                } else {
+                    "Game Completed!".to_string()
+                }),
+                footer_override: Some("All core achievements unlocked".to_string()),
+            });
         }
         RC_CLIENT_EVENT_RESET => {
             RESET_REQUESTED.store(true, Ordering::Relaxed);
@@ -411,12 +617,26 @@ unsafe extern "C" fn event_handler(event: *const RcClientEvent, _client: *mut rc
     }
 }
 
+unsafe fn game_badge_url(client: *mut rc_client_opaque) -> String {
+    if client.is_null() {
+        return String::new();
+    }
+    let g = rc_client_get_game_info(client);
+    if g.is_null() {
+        String::new()
+    } else {
+        cstr_lossy((*g).badge_url)
+    }
+}
+
 pub struct RaToast {
     pub title: String,
     pub description: String,
     pub points: u32,
     pub hardcore: bool,
     pub badge_url: String,
+    pub header_override: Option<String>,
+    pub footer_override: Option<String>,
 }
 
 static TOASTS: Mutex<Vec<RaToast>> = Mutex::new(Vec::new());
@@ -440,8 +660,14 @@ pub struct RaProgressIndicator {
     pub measured_percent: f32,
 }
 
+pub struct RaLeaderboardTracker {
+    pub id: u32,
+    pub display: String,
+}
+
 static CHALLENGE_INDICATORS: Mutex<Vec<RaChallengeIndicator>> = Mutex::new(Vec::new());
 static PROGRESS_INDICATOR: Mutex<Option<RaProgressIndicator>> = Mutex::new(None);
+static LEADERBOARD_TRACKERS: Mutex<Vec<RaLeaderboardTracker>> = Mutex::new(Vec::new());
 
 pub fn get_challenge_indicators_snapshot() -> Vec<(u32, String, String, String)> {
     CHALLENGE_INDICATORS.lock().unwrap().iter().map(|c| (c.id, c.title.clone(), c.badge_url.clone(), c.measured_progress.clone())).collect()
@@ -449,6 +675,33 @@ pub fn get_challenge_indicators_snapshot() -> Vec<(u32, String, String, String)>
 
 pub fn get_progress_indicator_snapshot() -> Option<(u32, String, String, String, f32)> {
     PROGRESS_INDICATOR.lock().unwrap().as_ref().map(|p| (p.id, p.title.clone(), p.badge_url.clone(), p.measured_progress.clone(), p.measured_percent))
+}
+
+pub fn get_leaderboard_trackers_snapshot() -> Vec<(u32, String)> {
+    LEADERBOARD_TRACKERS.lock().unwrap().iter().map(|t| (t.id, t.display.clone())).collect()
+}
+
+pub fn get_rich_presence() -> Option<String> {
+    let client = client_ptr();
+    if client.is_null() || !game_loaded() {
+        return None;
+    }
+    unsafe {
+        if rc_client_has_rich_presence(client) == 0 {
+            return None;
+        }
+        let mut buf = [0u8; 256];
+        let len = rc_client_get_rich_presence_message(client, buf.as_mut_ptr(), buf.len());
+        if len == 0 {
+            return None;
+        }
+        let msg = cstr_fixed(&buf[..len.min(buf.len())]);
+        if msg.is_empty() {
+            None
+        } else {
+            Some(msg)
+        }
+    }
 }
 
 pub fn serialize_progress() -> Vec<u8> {
@@ -639,6 +892,8 @@ pub fn init_client() {
 
         CLIENT.store(client, Ordering::Release);
 
+        init_offline_queue_state();
+
         if let (Some(username), Some(token)) = (
             crate::config::load_ra_username(),
             crate::config::load_ra_token(),
@@ -654,6 +909,7 @@ pub fn init_client() {
                             std::ptr::null_mut(),
                         );
                         println!("[RA] logging in as {} (token)", username);
+                        try_flush_offline_queue(true);
                     }
                 }
             }
@@ -699,6 +955,7 @@ pub fn login(username: &str, password: &str) -> Result<(), String> {
                     if let Some(user) = get_user() {
                         crate::config::save_ra_credentials(&user.username, &user.token);
                     }
+                    try_flush_offline_queue(true);
                     return Ok(());
                 }
                 return Err(outcome
@@ -785,6 +1042,7 @@ pub fn game_loaded() -> bool {
 }
 
 static PENDING_HASH: Mutex<Option<String>> = Mutex::new(None);
+static CURRENT_ROM_HASH: Mutex<Option<String>> = Mutex::new(None);
 
 pub fn compute_ra_hashes(path: &str, rom: &[u8]) -> Vec<String> {
     let mut hashes = Vec::new();
@@ -822,13 +1080,28 @@ pub fn compute_ra_hashes(path: &str, rom: &[u8]) -> Vec<String> {
     }
 
     if let Some(first) = hashes.first().cloned() {
-        *PENDING_HASH.lock().unwrap() = Some(first);
+        *PENDING_HASH.lock().unwrap() = Some(first.clone());
+        *CURRENT_ROM_HASH.lock().unwrap() = Some(first);
     }
     hashes
 }
 
 pub fn take_pending_hash() -> Option<String> {
     PENDING_HASH.lock().unwrap().take()
+}
+
+pub fn load_current_rom_if_needed() {
+    if game_loaded() || !is_logged_in() {
+        return;
+    }
+    let hash = CURRENT_ROM_HASH.lock().unwrap().clone();
+    if let Some(h) = hash {
+        std::thread::spawn(move || {
+            if let Err(err) = load_game(&h) {
+                eprintln!("[RA] load_game (mid-session): {}", err);
+            }
+        });
+    }
 }
 
 pub fn load_game(hash: &str) -> Result<String, String> {
@@ -874,6 +1147,9 @@ pub fn unload_game() {
         unsafe { rc_client_unload_game(client) };
         println!("[RA] game unloaded");
     }
+    CHALLENGE_INDICATORS.lock().unwrap().clear();
+    *PROGRESS_INDICATOR.lock().unwrap() = None;
+    LEADERBOARD_TRACKERS.lock().unwrap().clear();
 }
 
 pub fn set_hardcore(enabled: bool) {
@@ -893,12 +1169,18 @@ pub fn do_frame(emu: &Emulator) {
     set_emu_thread_ptr(emu as *const Emulator as u64);
     unsafe { rc_client_do_frame(client) };
     clear_emu_thread_ptr();
+    if HAS_QUEUED_UNLOCKS.load(Ordering::Relaxed) {
+        try_flush_offline_queue(false);
+    }
 }
 
 pub fn idle() {
     let client = client_ptr();
     if !client.is_null() {
         unsafe { rc_client_idle(client) };
+        if HAS_QUEUED_UNLOCKS.load(Ordering::Relaxed) {
+            try_flush_offline_queue(false);
+        }
     }
 }
 
@@ -951,7 +1233,7 @@ pub fn request_icon(url: &str) {
     std::thread::spawn(move || {
         let result = perform_http(&url, None);
         match result {
-            Ok(bytes) => {
+            Ok((200, bytes)) => {
                 let decoded = image::load_from_memory(&bytes).ok().map(|img| img.to_rgba8());
                 if let Some(img) = decoded {
                     let (w, h) = img.dimensions();
@@ -959,11 +1241,271 @@ pub fn request_icon(url: &str) {
                     ICON_CACHE.lock().unwrap().insert(url.clone(), icon);
                 }
             }
+            Ok((status, _)) => {
+                eprintln!("[RA] icon fetch failed for {}: HTTP {}", url, status);
+            }
             Err(e) => {
                 eprintln!("[RA] icon fetch failed for {}: {}", url, e);
             }
         }
         ICON_FETCHING.lock().unwrap().retain(|u| u != &url);
+    });
+}
+
+#[derive(Clone, serde::Serialize, serde::Deserialize)]
+struct QueuedOfflineUnlock {
+    username: String,
+    achievement_id: u32,
+    hardcore: bool,
+    url: String,
+    post_data: String,
+    queued_at_unix: u64,
+}
+
+static OFFLINE_QUEUE_LOCK: Mutex<()> = Mutex::new(());
+static HAS_QUEUED_UNLOCKS: AtomicBool = AtomicBool::new(false);
+static FLUSH_IN_PROGRESS: AtomicBool = AtomicBool::new(false);
+static LAST_FLUSH_ATTEMPT: LazyLock<Mutex<Option<std::time::Instant>>> =
+    LazyLock::new(|| Mutex::new(None));
+
+fn offline_queue_path() -> std::path::PathBuf {
+    let exe = std::env::current_exe().unwrap_or_default();
+    let dir = exe.parent().unwrap_or(std::path::Path::new("."));
+    dir.join("ra_offline_queue.json")
+}
+
+fn load_offline_queue_unlocked() -> Vec<QueuedOfflineUnlock> {
+    let path = offline_queue_path();
+    match std::fs::read_to_string(&path) {
+        Ok(text) => serde_json::from_str(&text).unwrap_or_default(),
+        Err(_) => Vec::new(),
+    }
+}
+
+fn save_offline_queue_unlocked(queue: &[QueuedOfflineUnlock]) {
+    let path = offline_queue_path();
+    HAS_QUEUED_UNLOCKS.store(!queue.is_empty(), Ordering::Relaxed);
+    if queue.is_empty() {
+        let _ = std::fs::remove_file(&path);
+        return;
+    }
+    if let Ok(json) = serde_json::to_string_pretty(queue) {
+        let tmp = path.with_extension("json.tmp");
+        if std::fs::write(&tmp, &json).is_ok() {
+            if std::fs::rename(&tmp, &path).is_err() {
+                let _ = std::fs::write(&path, &json);
+                let _ = std::fs::remove_file(&tmp);
+            }
+        }
+    }
+}
+
+fn init_offline_queue_state() {
+    let _guard = OFFLINE_QUEUE_LOCK.lock().unwrap();
+    let queue = load_offline_queue_unlocked();
+    HAS_QUEUED_UNLOCKS.store(!queue.is_empty(), Ordering::Relaxed);
+}
+
+fn parse_award_achievement_params(post_data: &str) -> Option<(String, u32, bool)> {
+    let mut is_award = false;
+    let mut username: Option<String> = None;
+    let mut achievement_id: Option<u32> = None;
+    let mut hardcore = false;
+
+    for pair in post_data.split('&') {
+        let Some((k, v)) = pair.split_once('=') else {
+            continue;
+        };
+        match k {
+            "r" if v == "awardachievement" => is_award = true,
+            "u" => username = Some(v.to_string()),
+            "a" => achievement_id = v.parse::<u32>().ok(),
+            "h" => hardcore = v == "1",
+            _ => {}
+        }
+    }
+
+    if is_award {
+        Some((username?, achievement_id?, hardcore))
+    } else {
+        None
+    }
+}
+
+fn refresh_token_in_post_data(post_data: &str, username: &str) -> String {
+    let active_creds = get_user()
+        .map(|u| (u.username, u.token))
+        .or_else(|| {
+            Some((
+                crate::config::load_ra_username()?,
+                crate::config::load_ra_token()?,
+            ))
+        });
+
+    let Some((cur_user, cur_token)) = active_creds else {
+        return post_data.to_string();
+    };
+    if !cur_user.eq_ignore_ascii_case(username) || cur_token.is_empty() {
+        return post_data.to_string();
+    }
+
+    post_data
+        .split('&')
+        .map(|pair| {
+            if pair.starts_with("t=") {
+                format!("t={}", cur_token)
+            } else {
+                pair.to_string()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join("&")
+}
+
+fn enqueue_offline_unlock(
+    username: &str,
+    achievement_id: u32,
+    hardcore: bool,
+    url: &str,
+    post_data: &str,
+) {
+    let now_unix = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map(|d| d.as_secs())
+        .unwrap_or(0);
+
+    let _guard = OFFLINE_QUEUE_LOCK.lock().unwrap();
+    let mut queue = load_offline_queue_unlocked();
+    if let Some(existing) = queue.iter_mut().find(|q| {
+        q.username.eq_ignore_ascii_case(username)
+            && q.achievement_id == achievement_id
+            && q.hardcore == hardcore
+    }) {
+        existing.url = url.to_string();
+        existing.post_data = post_data.to_string();
+    } else {
+        queue.push(QueuedOfflineUnlock {
+            username: username.to_string(),
+            achievement_id,
+            hardcore,
+            url: url.to_string(),
+            post_data: post_data.to_string(),
+            queued_at_unix: now_unix,
+        });
+        println!(
+            "[RA] queued offline unlock for achievement {} ({})",
+            achievement_id,
+            if hardcore { "hardcore" } else { "softcore" }
+        );
+    }
+    save_offline_queue_unlocked(&queue);
+}
+
+fn remove_offline_unlock(username: &str, achievement_id: u32, hardcore: bool) {
+    if !HAS_QUEUED_UNLOCKS.load(Ordering::Relaxed) {
+        return;
+    }
+    let _guard = OFFLINE_QUEUE_LOCK.lock().unwrap();
+    let mut queue = load_offline_queue_unlocked();
+    let prev_len = queue.len();
+    queue.retain(|q| {
+        !(q.username.eq_ignore_ascii_case(username)
+            && q.achievement_id == achievement_id
+            && q.hardcore == hardcore)
+    });
+    if queue.len() != prev_len {
+        save_offline_queue_unlocked(&queue);
+    }
+}
+
+fn try_flush_offline_queue(force: bool) {
+    if !HAS_QUEUED_UNLOCKS.load(Ordering::Relaxed) {
+        return;
+    }
+    if !force {
+        let mut last = LAST_FLUSH_ATTEMPT.lock().unwrap();
+        if let Some(t) = *last {
+            if t.elapsed() < std::time::Duration::from_secs(30) {
+                return;
+            }
+        }
+        *last = Some(std::time::Instant::now());
+    } else {
+        *LAST_FLUSH_ATTEMPT.lock().unwrap() = Some(std::time::Instant::now());
+    }
+
+    if FLUSH_IN_PROGRESS
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return;
+    }
+
+    std::thread::spawn(|| {
+        let snapshot = {
+            let _guard = OFFLINE_QUEUE_LOCK.lock().unwrap();
+            load_offline_queue_unlocked()
+        };
+
+        let mut completed: Vec<(String, u32, bool)> = Vec::new();
+        for item in &snapshot {
+            let body_with_token = refresh_token_in_post_data(&item.post_data, &item.username);
+            match perform_http(&item.url, Some(&body_with_token)) {
+                Ok((200, _)) => {
+                    println!(
+                        "[RA] synced queued offline unlock for achievement {}",
+                        item.achievement_id
+                    );
+                    completed.push((
+                        item.username.clone(),
+                        item.achievement_id,
+                        item.hardcore,
+                    ));
+                }
+                Ok((status, _))
+                    if status != 408 && status != 429 && !(500..600).contains(&status) =>
+                {
+                    eprintln!(
+                        "[RA] dropping non-retryable queued unlock {} (HTTP {})",
+                        item.achievement_id, status
+                    );
+                    completed.push((
+                        item.username.clone(),
+                        item.achievement_id,
+                        item.hardcore,
+                    ));
+                }
+                Ok((status, _)) => {
+                    eprintln!(
+                        "[RA] offline sync paused at achievement {} (HTTP {})",
+                        item.achievement_id, status
+                    );
+                    break;
+                }
+                Err(e) => {
+                    eprintln!(
+                        "[RA] offline sync paused at achievement {} ({})",
+                        item.achievement_id, e
+                    );
+                    break;
+                }
+            }
+        }
+
+        if !completed.is_empty() {
+            let _guard = OFFLINE_QUEUE_LOCK.lock().unwrap();
+            let mut queue = load_offline_queue_unlocked();
+            queue.retain(|q| {
+                !completed.iter().any(|(u, a, h)| {
+                    q.username.eq_ignore_ascii_case(u)
+                        && q.achievement_id == *a
+                        && q.hardcore == *h
+                })
+            });
+            save_offline_queue_unlocked(&queue);
+        }
+
+        FLUSH_IN_PROGRESS.store(false, Ordering::Release);
     });
 }
 

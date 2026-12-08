@@ -12,7 +12,16 @@ android {
         minSdk = 24
         targetSdk = 34
         versionCode = 2
-        versionName = "1.8.2"
+        versionName = run {
+            val cargoToml = file("../../../Cargo.toml")
+            if (cargoToml.exists()) {
+                Regex("""(?m)^version\s*=\s*"([^"]+)"""")
+                    .find(cargoToml.readText())
+                    ?.groupValues?.get(1) ?: "1.8.3"
+            } else {
+                "1.8.3"
+            }
+        }
 
         ndk {
             abiFilters.addAll(setOf("arm64-v8a", "armeabi-v7a", "x86_64"))
